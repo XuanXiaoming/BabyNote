@@ -5,16 +5,8 @@ data
 .gitignore
 *.md
 !README.md
-drawing-*.png
-image.png
 .env
 .env.*
 tsconfig.tsbuildinfo
 .next-build
-
-*.pdf
-.file-versions
-.od-frames
-.od-skills
-
 docs
