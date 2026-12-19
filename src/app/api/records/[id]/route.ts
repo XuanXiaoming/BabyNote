@@ -1,0 +1,130 @@
+import { auditCtxFromRequest, get, removeMediaIfOrphan, run, stampStr, tx, writeAudit } from '@/lib/server/db';
+import { fail, json, num, readJson, str } from '@/lib/server/http';
+import { renumberBabyTeeth } from '@/lib/server/teeth';
+import { typeMeta, type RecType } from '@/lib/data';
+
+export const dynamic = 'force-dynamic';
+
+interface RecRow {
+  id: string;
+  baby_id: string;
+  date: string;
+  time: string;
+  type: string;
+  title: string;
+  detail: string;
+  art: string | null;
+  photo_media_id: string | null;
+  ref_id: string | null;
+  source: string;
+  height: number | null;
+  weight: number | null;
+}
+
+/** 编辑记录（备注、照片、标题、时间等；手机端只改备注与照片也走这里） */
+export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    const { id } = await params;
+    const row = get<RecRow>('SELECT * FROM records WHERE id = ?', [id]);
+    if (!row) throw new Error('记录不存在');
+    if (row.type === 'tooth') throw new Error('出牙记录请在出牙表单里修改');
+    const body = await readJson(req);
+    const next: RecRow = { ...row };
+    if (body.date !== undefined) {
+      const d = str(body.date);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) throw new Error('记录日期格式不正确');
+      next.date = d;
+    }
+    if (body.time !== undefined) {
+      const t = str(body.time);
+      if (!/^\d{2}:\d{2}$/.test(t)) throw new Error('记录时间格式不正确');
+      next.time = t;
+    }
+    if (body.title !== undefined) {
+      const t = str(body.title).trim();
+      if (!t) throw new Error('记录标题不能为空');
+      next.title = t;
+    }
+    if (body.detail !== undefined) next.detail = str(body.detail).trim();
+    if (body.art !== undefined) {
+      const a = body.art === null ? '' : str(body.art).trim();
+      if (a && !/^[a-z]+$/.test(a)) throw new Error('示例图类型不合法');
+      next.art = a || null;
+    }
+    let oldMedia = row.photo_media_id;
+    if (body.photoMediaId !== undefined) {
+      const m = body.photoMediaId === null ? null : str(body.photoMediaId).trim() || null;
+      if (m && !get('SELECT id FROM media WHERE id = ?', [m])) throw new Error('照片不存在，请重新上传');
+      next.photo_media_id = m;
+    }
+    if (row.type === 'growth') {
+      if (body.height !== undefined) next.height = num(body.height);
+      if (body.weight !== undefined) next.weight = num(body.weight);
+      if (body.extra && typeof body.extra === 'object') {
+        const ex = body.extra as Record<string, unknown>;
+        if (body.height === undefined && num(ex.height) != null) next.height = num(ex.height);
+        if (body.weight === undefined && num(ex.weight) != null) next.weight = num(ex.weight);
+      }
+    }
+    run('UPDATE records SET date = ?, time = ?, title = ?, detail = ?, art = ?, photo_media_id = ?, height = ?, weight = ?, updated_at = ? WHERE id = ?', [
+      next.date,
+      next.time,
+      next.title,
+      next.detail,
+      next.art,
+      next.photo_media_id,
+      next.height,
+      next.weight,
+      stampStr(),
+      id,
+    ]);
+    if (oldMedia && oldMedia !== next.photo_media_id) removeMediaIfOrphan(oldMedia);
+    if (row.type === 'milestone' && (next.title !== row.title || next.detail !== row.detail)) {
+      writeAudit(auditCtxFromRequest(req), '编辑', '里程碑记录', '改为：' + next.title + (next.detail ? ' · ' + next.detail.slice(0, 26) : ''), '手动');
+    } else {
+      const changed: string[] = [];
+      if (next.detail !== row.detail) changed.push('备注');
+      if (next.photo_media_id !== row.photo_media_id) changed.push(next.photo_media_id ? '更换照片' : '移除照片');
+      if (next.title !== row.title) changed.push('标题改为「' + next.title + '」');
+      if (next.time !== row.time) changed.push('时间改为 ' + next.time);
+      if (next.date !== row.date) changed.push('日期改为 ' + next.date);
+      if (next.art !== row.art && next.art) changed.push('改用示例照片');
+      writeAudit(auditCtxFromRequest(req), '编辑', typeMeta(next.type as RecType).label + '记录', next.title + '：' + (changed.length ? changed.join('、') : '修改记录'), '手动');
+    }
+    return json({ ok: true });
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** 删除记录：一并清理照片文件；里程碑记录会把项目恢复为未记录，出牙记录同步移除牙位记录 */
+export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    const { id } = await params;
+    const row = get<RecRow>('SELECT * FROM records WHERE id = ?', [id]);
+    if (!row) throw new Error('记录不存在');
+    const isMs = row.type === 'milestone' && !!row.ref_id;
+    const isTooth = row.type === 'tooth' && !!row.ref_id;
+    tx(() => {
+      if (isMs && row.ref_id) {
+        run("UPDATE milestones SET recorded = 0, date = '', time = '', note = '', art = NULL, photo_media_id = NULL WHERE id = ?", [row.ref_id]);
+      }
+      if (isTooth && row.ref_id) {
+        run('DELETE FROM teeth_records WHERE id = ?', [row.ref_id]);
+      }
+      run('DELETE FROM records WHERE id = ?', [id]);
+      if (isTooth) renumberBabyTeeth(row.baby_id);
+    });
+    removeMediaIfOrphan(row.photo_media_id);
+    writeAudit(
+      auditCtxFromRequest(req),
+      '删除',
+      typeMeta(row.type as RecType).label + '记录',
+      row.title + (isMs ? ' · 项目恢复为未记录' : '') + (isTooth ? ' · 同步移除萌出记录' : ''),
+      '手动',
+    );
+    return json({ ok: true });
+  } catch (e) {
+    return fail(e);
+  }
+}

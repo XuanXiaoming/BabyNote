@@ -1,0 +1,1257 @@
+'use client';
+
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { Art, Icon, Mascot } from '../Icon';
+import { UploadFileCard, type UploadView } from './FormLayer';
+import { api, downloadBlob, errMsg, fileNameFromDisposition } from '@/lib/client-api';
+import { processAndUploadPhoto } from '@/lib/upload-client';
+import { downloadCardPng } from '@/lib/share-png';
+import {
+  EMPTY_AUDIT_FILTERS,
+  MS_AGES,
+  TODAY,
+  addMonths,
+  auditOptions,
+  dateCN,
+  filterAudit,
+  normalizeTitle,
+  sortVaccines,
+  typeMeta,
+  vaccineMonthLabel,
+  type AuditEntry,
+  type AuditFilters,
+  type MilestoneItem,
+  type Rec,
+  type ToastKind,
+  type VaccineItem,
+} from '@/lib/data';
+import type { ApiBabyProfile } from '@/lib/api-types';
+import type { MobileBaby } from './types';
+
+function formatSize(bytes: number): string {
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
+  return (bytes / 1048576).toFixed(1) + ' MB';
+}
+
+/* ============================================================
+   导入 / 导出（底部弹层）：真实导出 zip、真实导入 zip
+   ============================================================ */
+
+export function DataLayer({
+  babies,
+  activeBabyId,
+  onClose,
+  onDataChanged,
+  toast,
+}: {
+  babies: ApiBabyProfile[];
+  activeBabyId?: string;
+  onClose: () => void;
+  onDataChanged: () => Promise<void> | void;
+  toast: (msg: string, kind?: ToastKind) => void;
+}) {
+  const [step, setStep] = useState<'idle' | 'running' | 'done'>('idle');
+  const [strategy, setStrategy] = useState<'skip' | 'overwrite'>('skip');
+  const [exportScope, setExportScope] = useState<string>('all');
+  const [exporting, setExporting] = useState(false);
+  const [exportProg, setExportProg] = useState<number | null>(null);
+  const [exportDone, setExportDone] = useState<{ file: string; size: string } | null>(null);
+  const [exportErr, setExportErr] = useState<string | null>(null);
+  const [importFile, setImportFile] = useState<File | null>(null);
+  const [impProg, setImpProg] = useState(12);
+  const [impStatus, setImpStatus] = useState('正在上传数据包…');
+  const [result, setResult] = useState<{ added: number; skipped: number; overwritten: number; preBackup: string; scopeName: string } | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const effScope = exportScope === 'all' || !babies.some((b) => b.id === exportScope) ? 'all' : exportScope;
+  const scopeName = effScope === 'all' ? '全部宝宝（' + babies.length + ' 位）' : (babies.find((b) => b.id === effScope)?.name || '');
+
+  const runExport = async () => {
+    if (exporting) return;
+    setExporting(true);
+    setExportErr(null);
+    setExportDone(null);
+    setExportProg(8);
+    let p = 8;
+    const timer = window.setInterval(() => {
+      p = Math.min(86, p + 7 + Math.random() * 6);
+      setExportProg(p);
+    }, 140);
+    try {
+      const res = await fetch('/api/export?scope=' + encodeURIComponent(effScope));
+      if (!res.ok) {
+        let msg = '导出失败（HTTP ' + res.status + '）';
+        try {
+          const j = await res.json();
+          if (j && j.error) msg = j.error;
+        } catch {
+          /* ignore */
+        }
+        throw new Error(msg);
+      }
+      const blob = await res.blob();
+      const fileName = fileNameFromDisposition(res.headers.get('Content-Disposition'), '宝宝成长记-导出.zip');
+      window.clearInterval(timer);
+      setExportProg(100);
+      downloadBlob(blob, fileName);
+      setExportDone({ file: fileName, size: formatSize(blob.size) });
+      toast('zip 已导出并开始下载', 'ok');
+      await onDataChanged();
+    } catch (e) {
+      window.clearInterval(timer);
+      setExportProg(null);
+      setExportErr(errMsg(e));
+      toast(errMsg(e), 'err');
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  useEffect(() => {
+    if (step !== 'running') return;
+    let p = 12;
+    setImpProg(12);
+    const timer = window.setInterval(() => {
+      p = Math.min(90, p + 8);
+      setImpProg(p);
+      setImpStatus(p < 40 ? '第 1 步：导入前自动备份当前数据…' : p < 70 ? '第 2 步：按 id 合并数据（' + (strategy === 'overwrite' ? '覆盖已有' : '跳过已有') + '）…' : '第 3 步：写入图片并校验…');
+    }, 260);
+    (async () => {
+      try {
+        if (!importFile) throw new Error('请先选择要导入的 zip 文件');
+        const form = new FormData();
+        form.append('file', importFile, importFile.name);
+        form.append('strategy', strategy);
+        const r = await api<{ added: number; skipped: number; overwritten: number; preBackup: string; scopeName: string }>('/api/import', { method: 'POST', body: form });
+        window.clearInterval(timer);
+        setImpProg(100);
+        setResult(r);
+        setStep('done');
+        await onDataChanged();
+      } catch (e) {
+        window.clearInterval(timer);
+        toast(errMsg(e), 'err');
+        setStep('idle');
+        setImportFile(null);
+        if (fileRef.current) fileRef.current.value = '';
+      }
+    })();
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step]);
+
+  let body: ReactNode;
+  if (step === 'idle') {
+    body = (
+      <>
+        <div className="card card--flat" style={{ display: 'grid', gap: 10 }}>
+          <b className="card-title">导出</b>
+          <p className="card-sub">zip = manifest.json + data.json + media/（全部上传的图片）。可以导出全部宝宝，也可以只导出某一个宝宝。</p>
+          <div className="field">
+            <span className="field-label" id="exportScopeLabel">
+              导出范围
+            </span>
+            <div className="chip-row" role="radiogroup" aria-labelledby="exportScopeLabel">
+              <button type="button" className="chip chip--touch" role="radio" id="expScopeAll" aria-pressed={effScope === 'all'} onClick={() => setExportScope('all')}>
+                全部宝宝（{babies.length} 位）
+              </button>
+              {babies.map((b) => (
+                <button key={b.id} type="button" className="chip chip--touch" role="radio" aria-pressed={effScope === b.id} onClick={() => setExportScope(b.id)}>
+                  仅 {b.name}
+                  {b.id === activeBabyId ? '（当前）' : ''}
+                </button>
+              ))}
+            </div>
+          </div>
+          <button type="button" className="btn btn--mint btn--block" id="exportBtn" disabled={exporting || !babies.length} onClick={runExport}>
+            {exporting ? (
+              <span className="spin" style={{ display: 'inline-flex' }}>
+                <Icon name="refresh" size="18px" />
+              </span>
+            ) : (
+              <Icon name="download" size="18px" />
+            )}
+            {exporting ? '正在打包…' : effScope === 'all' ? '导出全部宝宝（zip）' : '导出 ' + scopeName + '（zip）'}
+          </button>
+          <div className="card-sub" id="exportState" role="status" aria-live="polite">
+            {exportProg !== null ? (
+              <div className="progress" style={{ marginBottom: 6 }}>
+                <div className="progress__bar" style={{ width: exportProg + '%' }} />
+              </div>
+            ) : null}
+            {exportDone ? (
+              <>
+                <b style={{ color: 'var(--ok)' }}>
+                  <Icon name="check" size="14px" /> 导出完成
+                </b>
+                ：{exportDone.file}（{exportDone.size}），已开始下载
+              </>
+            ) : exportErr ? (
+              <b style={{ color: 'var(--danger)' }}>导出失败：{exportErr}</b>
+            ) : exporting ? (
+              '正在服务端打包数据库、媒体与 manifest…'
+            ) : null}
+          </div>
+        </div>
+        <div className="card card--flat" style={{ display: 'grid', gap: 10 }}>
+          <b className="card-title">导入</b>
+          <p className="card-sub">导入前会自动备份当前数据；按 id 合并：本机没有的新增，已存在的按下面策略处理。</p>
+          <div className="field">
+            <span className="field-label" id="conflictLabel">
+              冲突策略
+            </span>
+            <div className="chip-row" role="radiogroup" aria-labelledby="conflictLabel">
+              <button type="button" className="chip chip--touch" role="radio" aria-pressed={strategy === 'skip'} onClick={() => setStrategy('skip')}>
+                跳过已有（推荐）
+              </button>
+              <button type="button" className="chip chip--touch" role="radio" aria-pressed={strategy === 'overwrite'} onClick={() => setStrategy('overwrite')}>
+                覆盖已有
+              </button>
+            </div>
+          </div>
+          <input
+            ref={fileRef}
+            type="file"
+            id="mobileImportFile"
+            accept=".zip,application/zip,application/x-zip-compressed"
+            className="sr-only"
+            aria-label="选择要导入的 zip 数据包"
+            onChange={(e) => {
+              const f = e.target.files && e.target.files[0];
+              if (f) {
+                if (!/\.zip$/i.test(f.name)) {
+                  toast('请选择 .zip 格式的数据包', 'err');
+                  e.target.value = '';
+                  return;
+                }
+                setImportFile(f);
+              }
+            }}
+          />
+          <div className="backup-item">
+            <span className="backup-item__ico tone-b">
+              <Icon name="file" size="18px" />
+            </span>
+            <span className="backup-item__text">
+              <span className="backup-item__name">{importFile ? importFile.name : '还没有选择数据包'}</span>
+              <span className="backup-item__meta">{importFile ? formatSize(importFile.size) + ' · 本应用导出的 zip' : '请选择由本应用“导出”生成的 zip 文件'}</span>
+            </span>
+            <button type="button" className="btn btn--sm" id="mobileImportPick" onClick={() => fileRef.current?.click()}>
+              {importFile ? '重新选择' : '选择 zip'}
+            </button>
+          </div>
+          <button
+            type="button"
+            className="btn btn--primary btn--block"
+            id="importBtn"
+            onClick={() => {
+              if (!importFile) {
+                toast('请先选择要导入的 zip 文件', 'err');
+                fileRef.current?.click();
+                return;
+              }
+              setStep('running');
+            }}
+          >
+            <Icon name="upload" size="18px" />
+            开始导入
+          </button>
+        </div>
+      </>
+    );
+  } else if (step === 'running') {
+    body = (
+      <div className="card card--flat" style={{ display: 'grid', gap: 10 }}>
+        <b className="card-title">正在导入</b>
+        <div className="inline-note inline-note--blue">
+          <span>
+            <Icon name="cloud" size="16px" />
+          </span>
+          <span>导入前会先为当前数据做一次自动备份（占用 3 份保留名额）。请不要关闭页面或刷新。</span>
+        </div>
+        <div className="progress">
+          <div className="progress__bar progress__bar--blue" id="impBar" style={{ width: impProg + '%' }} />
+        </div>
+        <div className="card-sub" id="impStatus" role="status" aria-live="polite">
+          {impStatus}
+        </div>
+      </div>
+    );
+  } else {
+    const overwrite = strategy === 'overwrite';
+    body = (
+      <div className="card card--tint-y" style={{ display: 'grid', gap: 8, justifyItems: 'start' }}>
+        <span className="badge badge--m">
+          <Icon name="check" size="13px" /> 导入完成
+        </span>
+        <b className="card-title">
+          {result ? `新增 ${result.added} 条、覆盖 ${result.overwritten} 条、跳过 ${result.skipped} 条` : '导入完成'}
+        </b>
+        <p className="card-sub">
+          来源：{result?.scopeName || '数据包'} · 冲突策略：{overwrite ? '覆盖已有' : '跳过已有'} · 导入前自动备份：{result?.preBackup || '已生成'} · 审计日志来源标记为“导入”。
+        </p>
+        <button type="button" className="btn btn--primary btn--sm" id="dataDoneBtn" onClick={onClose}>
+          知道了
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="layer" id="dataLayer">
+      <div className="layer__panel" role="dialog" aria-modal="true" aria-labelledby="dataTitle">
+        <div className="sheet-handle" />
+        <div className="sheet-head">
+          <h3 id="dataTitle">导入 / 导出</h3>
+          <button type="button" className="icon-btn icon-btn--plain" aria-label="关闭" onClick={onClose}>
+            <Icon name="close" size="22px" />
+          </button>
+        </div>
+        <div className="sheet-body" id="dataBody">
+          {body}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================
+   管理固定里程碑项目（全屏弹层）：增 / 改 / 删，同名不可重复
+   ============================================================ */
+
+export function MsManageLayer({
+  baby,
+  onClose,
+  onAdd,
+  onEdit,
+  onDelete,
+  toast,
+}: {
+  baby: MobileBaby;
+  onClose: () => void;
+  onAdd: (title: string, age: string) => void | Promise<void>;
+  onEdit: (id: string, title: string, age: string) => void | Promise<void>;
+  onDelete: (id: string) => void | Promise<void>;
+  toast: (msg: string, kind?: ToastKind) => void;
+}) {
+  const catalog = baby.catalog;
+  const [adding, setAdding] = useState(false);
+  const [newTitle, setNewTitle] = useState('');
+  const [newAge, setNewAge] = useState('12 月');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editAge, setEditAge] = useState('1 月');
+  const [delId, setDelId] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const newRef = useRef<HTMLInputElement>(null);
+  const editRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (adding) newRef.current?.focus();
+  }, [adding]);
+  useEffect(() => {
+    if (editingId) editRef.current?.focus();
+  }, [editingId]);
+
+  const titleTaken = (title: string, exceptId: string | null) => {
+    const key = normalizeTitle(title);
+    return catalog.some((x) => x.id !== exceptId && normalizeTitle(x.title) === key);
+  };
+
+  const submitAdd = async () => {
+    if (busy) return;
+    const title = newTitle.trim();
+    if (!title) {
+      toast('请填写项目名称', 'err');
+      newRef.current?.focus();
+      return;
+    }
+    if (titleTaken(title, null)) {
+      toast('已经有「' + title + '」这个项目了，不能重复添加', 'err');
+      newRef.current?.focus();
+      return;
+    }
+    setBusy(true);
+    try {
+      await onAdd(title, newAge);
+      setAdding(false);
+      setNewTitle('');
+      setNewAge('12 月');
+    } catch {
+      /* 父级已提示错误 */
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submitEdit = async (id: string) => {
+    if (busy) return;
+    const title = editTitle.trim();
+    if (!title) {
+      toast('项目名称不能为空', 'err');
+      editRef.current?.focus();
+      return;
+    }
+    if (titleTaken(title, id)) {
+      toast('已经有同名项目了，不能重复', 'err');
+      editRef.current?.focus();
+      return;
+    }
+    setBusy(true);
+    try {
+      await onEdit(id, title, editAge);
+      setEditingId(null);
+    } catch {
+      /* 父级已提示错误 */
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const doneN = catalog.filter((x) => x.recorded).length;
+
+  return (
+    <div className="layer layer--full" id="msManageLayer">
+      <div className="layer__panel" role="dialog" aria-modal="true" aria-labelledby="msManageTitle">
+        <div className="sheet-head" style={{ paddingTop: 6 }}>
+          <button type="button" className="icon-btn icon-btn--plain" aria-label="返回" onClick={onClose}>
+            <Icon name="chevron-left" size="22px" />
+          </button>
+          <h3 id="msManageTitle">管理里程碑项目</h3>
+          <span className="badge badge--y" id="msManageCount">
+            {catalog.length} 项 · 已记录 {doneN}
+          </span>
+        </div>
+        <div className="form-scroll">
+          <div className="form-body" id="msManageBody">
+            {adding ? (
+              <div className="card manage-add">
+                <div className="card-sub" style={{ fontWeight: 700 }}>
+                  添加固定项目
+                </div>
+                <div className="manage-add__row">
+                  <input
+                    ref={newRef}
+                    className="input"
+                    id="msNewTitle"
+                    type="text"
+                    maxLength={30}
+                    placeholder="例如：会自己刷牙"
+                    aria-label="新项目名称"
+                    style={{ flex: '1 1 0', minWidth: 0 }}
+                    value={newTitle}
+                    onChange={(e) => setNewTitle(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        submitAdd();
+                      }
+                    }}
+                  />
+                  <select className="select" id="msNewAge" aria-label="对应月龄" value={newAge} onChange={(e) => setNewAge(e.target.value)}>
+                    {MS_AGES.map((a) => (
+                      <option key={a} value={a}>
+                        {a}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="od-cluster" style={{ '--od-gap': '8px' } as CSSProperties}>
+                  <button type="button" className="btn btn--primary btn--sm" id="msNewSave" disabled={busy} onClick={submitAdd}>
+                    <Icon name="check" size="15px" />
+                    添加
+                  </button>
+                  <button type="button" className="btn btn--ghost btn--sm" onClick={() => setAdding(false)}>
+                    取消
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="btn btn--blue"
+                id="msNewOpen"
+                style={{ marginBottom: 12 }}
+                onClick={() => {
+                  setNewTitle('');
+                  setNewAge('12 月');
+                  setAdding(true);
+                  setEditingId(null);
+                  setDelId(null);
+                }}
+              >
+                <Icon name="plus" size="17px" />
+                添加固定项目
+              </button>
+            )}
+            <div className="card" style={{ padding: '2px 0' }}>
+              {!catalog.length ? (
+                <div className="empty" style={{ padding: 20 }}>
+                  <span className="empty__title">还没有项目</span>
+                </div>
+              ) : (
+                catalog.map((m) => {
+                  if (editingId === m.id) {
+                    return (
+                      <div key={m.id} className="manage-row" data-mrow={m.id}>
+                        <div className="manage-row__edit">
+                          <div className="manage-add__row">
+                            <input
+                              ref={editRef}
+                              className="input"
+                              type="text"
+                              maxLength={30}
+                              data-edit-title={m.id}
+                              aria-label="修改项目名称"
+                              style={{ flex: '1 1 0', minWidth: 0 }}
+                              value={editTitle}
+                              onChange={(e) => setEditTitle(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  submitEdit(m.id);
+                                }
+                              }}
+                            />
+                            <select className="select" data-edit-age={m.id} aria-label="修改对应月龄" value={editAge} onChange={(e) => setEditAge(e.target.value)}>
+                              {MS_AGES.map((a) => (
+                                <option key={a} value={a}>
+                                  {a}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div className="od-cluster" style={{ '--od-gap': '8px' } as CSSProperties}>
+                            <button type="button" className="btn btn--primary btn--sm" data-ms-save={m.id} disabled={busy} onClick={() => submitEdit(m.id)}>
+                              保存
+                            </button>
+                            <button type="button" className="btn btn--ghost btn--sm" onClick={() => setEditingId(null)}>
+                              取消
+                            </button>
+                            {m.recorded ? <span className="card-sub">已记录，改名会同步更新已有记录标题</span> : null}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  }
+                  return (
+                    <div key={m.id} className="manage-row" data-mrow={m.id}>
+                      <div className="manage-row__main">
+                        <span className="badge badge--y" style={{ flex: 'none' }}>
+                          {m.age}
+                        </span>
+                        <span className="manage-row__title">{m.title}</span>
+                        {m.recorded ? (
+                          <span className="badge badge--m" style={{ flex: 'none' }}>
+                            <Icon name="check" size="12px" />
+                            已记录
+                          </span>
+                        ) : (
+                          <span className="badge badge--muted" style={{ flex: 'none' }}>
+                            未记录
+                          </span>
+                        )}
+                        {delId === m.id ? (
+                          <>
+                            <button type="button" className="btn btn--danger btn--sm" data-ms-del-ok={m.id} disabled={busy} onClick={() => onDelete(m.id)}>
+                              {m.recorded ? '确认删除（含记录）' : '确认删除'}
+                            </button>
+                            <button type="button" className="btn btn--ghost btn--sm" onClick={() => setDelId(null)}>
+                              取消
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              className="icon-btn icon-btn--plain"
+                              data-ms-edit={m.id}
+                              aria-label={'编辑「' + m.title + '」'}
+                              style={{ width: 38, height: 38 }}
+                              onClick={() => {
+                                setEditingId(m.id);
+                                setEditTitle(m.title);
+                                setEditAge(m.age);
+                                setAdding(false);
+                                setDelId(null);
+                              }}
+                            >
+                              <Icon name="pencil" size="17px" />
+                            </button>
+                            <button
+                              type="button"
+                              className="icon-btn icon-btn--plain"
+                              data-ms-del={m.id}
+                              aria-label={'删除「' + m.title + '」'}
+                              style={{ width: 38, height: 38, color: 'var(--coral-ink)' }}
+                              onClick={() => {
+                                setDelId(m.id);
+                                setEditingId(null);
+                              }}
+                            >
+                              <Icon name="trash" size="17px" />
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+            <p className="hint" style={{ fontSize: 12, color: 'var(--ink-3)', marginTop: 10 }}>
+              默认项目来自《0-6 岁儿童发育行为评估表》社交行为列；同一宝宝下名称不能重复，删除已记录项目会同时移除它的里程碑记录与照片文件。
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================
+   分享卡片（全屏弹层）：3:4 竖版 / 1:1 方版；保存为真实 PNG
+   里程碑详情与记录详情共用
+   ============================================================ */
+
+export interface ShareCardData {
+  id: string;
+  title: string;
+  note: string;
+  date: string;
+  photo: string | null;
+  art: string | null;
+}
+
+export function ShareLayer({
+  card,
+  babyName,
+  onClose,
+  toast,
+}: {
+  card: ShareCardData;
+  babyName: string;
+  onClose: () => void;
+  toast: (msg: string, kind?: ToastKind) => void;
+}) {
+  const [ratio, setRatio] = useState<'3:4' | '1:1'>('3:4');
+  const [noPhoto, setNoPhoto] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const cardRef = useRef<HTMLDivElement>(null);
+
+  const hasMedia = !!(card.photo || card.art);
+  const showPhoto = hasMedia && !noPhoto;
+
+  const save = async () => {
+    if (!cardRef.current || saving) return;
+    setSaving(true);
+    try {
+      const plainTitle = (card.title || '分享卡片').replace(/[\\/:*?"<>|\s]+/g, '-').slice(0, 24);
+      await downloadCardPng(cardRef.current, `分享卡片-${plainTitle}-${ratio === '3:4' ? '3x4' : '1x1'}.png`);
+      toast('图片卡片已保存为 PNG', 'ok');
+    } catch (e) {
+      toast('生成图片失败：' + errMsg(e), 'err');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="layer layer--full" id="shareLayer">
+      <div className="layer__panel" role="dialog" aria-modal="true" aria-labelledby="shareTitle">
+        <div className="sheet-head" style={{ paddingTop: 6 }}>
+          <button type="button" className="icon-btn icon-btn--plain" aria-label="返回" onClick={onClose}>
+            <Icon name="chevron-left" size="22px" />
+          </button>
+          <h3 id="shareTitle">分享卡片</h3>
+          <span className="badge badge--y">{ratio === '3:4' ? '3:4 竖版' : '1:1 方版'}</span>
+        </div>
+        <div className="form-scroll">
+          <div className="form-body">
+            <div className="chip-row" role="group" aria-label="卡片比例">
+              <button type="button" className="chip chip--touch" id="ratio34" aria-pressed={ratio === '3:4'} onClick={() => setRatio('3:4')}>
+                3:4 竖版
+              </button>
+              <button type="button" className="chip chip--touch" id="ratio11" aria-pressed={ratio === '1:1'} onClick={() => setRatio('1:1')}>
+                1:1 方版
+              </button>
+              <button type="button" className="chip chip--touch" id="shareNoPhoto" aria-pressed={noPhoto} onClick={() => setNoPhoto((v) => !v)}>
+                预览无照片
+              </button>
+            </div>
+            <div
+              className="share-stage"
+              id="shareStage"
+              onClick={(e) => {
+                if ((e.target as HTMLElement).closest('.share-card__blank')) toast('已打开摄像头（原型演示）', 'info');
+              }}
+            >
+              <div className="share-card" data-ratio={ratio} ref={cardRef}>
+                <span className="share-card__tape" aria-hidden="true" />
+                <span className="share-card__sticker" aria-hidden="true">
+                  <Icon name="heart" size="18px" />
+                </span>
+                <div className="share-card__photo">
+                  {showPhoto ? (
+                    card.photo ? (
+                      <img className="photo-thumb" src={card.photo} alt="分享卡片照片" />
+                    ) : (
+                      <Art kind={card.art as string} />
+                    )
+                  ) : (
+                    <div className="share-card__blank">
+                      <Mascot kind="rabbit" size={64} />
+                      <b>去拍一张</b>
+                      <span>还没有照片，留白等你来补</span>
+                    </div>
+                  )}
+                </div>
+                <div className="share-card__text">
+                  <span className="share-card__kicker">
+                    <Icon name="baby" size="13px" />
+                    宝宝成长记 · {babyName}
+                  </span>
+                  <span className="share-card__title">{card.title}</span>
+                  {card.note ? <span className="share-card__note">{card.note}</span> : null}
+                  <span className="share-card__date">
+                    <Icon name="clock" size="12px" />
+                    {card.date}
+                  </span>
+                </div>
+              </div>
+              <div className="card-sub" style={{ textAlign: 'center' }}>
+                {showPhoto
+                  ? '照片在上，标题和文字在下；点“保存图片卡片”会生成 1080px 宽的 PNG 下载。'
+                  : hasMedia
+                    ? '当前为无照片样式，直接显示“去拍一张”提示。'
+                    : '这条记录还没有照片，卡片显示“去拍一张”占位。'}
+              </div>
+            </div>
+            <p className="card-sub" style={{ textAlign: 'center' }}>
+              照片在上、文字在下；卡片样式与主界面一致，带手绘边框、胶带和贴纸。
+            </p>
+          </div>
+        </div>
+        <div className="form-foot" id="shareFoot">
+          <button type="button" className="btn btn--ghost" onClick={onClose}>
+            关闭
+          </button>
+          <button type="button" className="btn btn--primary" id="shareSave" disabled={saving} onClick={save}>
+            {saving ? (
+              <span className="spin" style={{ display: 'inline-flex' }}>
+                <Icon name="refresh" size="18px" />
+              </span>
+            ) : (
+              <Icon name="download" size="18px" />
+            )}
+            {saving ? '正在生成…' : '保存图片卡片'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================
+   记录详情（全屏弹层）：查看完整内容与照片；编辑备注和照片；右上角分享
+   ============================================================ */
+
+export function RecordDetailLayer({
+  rec,
+  babyName,
+  onClose,
+  onDelete,
+  onSaved,
+  onShare,
+  toast,
+}: {
+  rec: Rec;
+  babyName: string;
+  onClose: () => void;
+  onDelete: () => void;
+  onSaved: (detail: string, art: string | null, photoMediaId: string | null) => Promise<void>;
+  onShare: () => void;
+  toast: (msg: string, kind?: ToastKind) => void;
+}) {
+  const m = typeMeta(rec.type);
+  const date = rec.date || TODAY;
+  const hasMedia = !!(rec.photo || rec.media);
+
+  const [editing, setEditing] = useState(false);
+  const [editDetail, setEditDetail] = useState(rec.detail || '');
+  const [photoUrl, setPhotoUrl] = useState<string | null>(rec.photo || null);
+  const [photoId, setPhotoId] = useState<string | null>(rec.photoId || null);
+  const [art, setArt] = useState<string | null>(rec.photoId ? null : rec.media || null);
+  const [upload, setUpload] = useState<UploadView | null>(null);
+  const [saving, setSaving] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+
+  const startEdit = () => {
+    setEditDetail(rec.detail || '');
+    setPhotoUrl(rec.photo || null);
+    setPhotoId(rec.photoId || null);
+    setArt(rec.photoId ? null : rec.media || null);
+    setUpload(null);
+    setEditing(true);
+  };
+
+  const pickPhoto = async (file: File | undefined | null) => {
+    if (!file) return;
+    if (!/^image\//.test(file.type || '')) {
+      toast('只支持 JPG / PNG / WebP 等图片文件', 'err');
+      return;
+    }
+    setUpload({ name: file.name || '照片.jpg', stage: 'compress', pct: 0, srcMB: file.size / 1048576, outMB: 0 });
+    try {
+      const res = await processAndUploadPhoto(file, (st) => {
+        if (alive.current) setUpload({ name: st.name, stage: st.stage === 'compress' ? 'compress' : st.stage === 'upload' ? 'upload' : 'done', pct: st.pct, srcMB: st.srcMB, outMB: st.outMB });
+      });
+      if (!alive.current) return;
+      setPhotoUrl(res.url);
+      setPhotoId(res.id);
+      setArt(null);
+      toast('照片已上传，点“保存修改”后生效', 'info');
+    } catch (e) {
+      if (alive.current) setUpload(null);
+      toast(errMsg(e), 'err');
+    }
+  };
+
+  const saveEdit = async () => {
+    if (saving) return;
+    if (upload && upload.stage !== 'done') {
+      toast('照片还在上传中，请稍候', 'info');
+      return;
+    }
+    setSaving(true);
+    try {
+      await onSaved(editDetail.trim(), photoId ? null : art, photoId || null);
+      if (alive.current) {
+        setEditing(false);
+        setUpload(null);
+        toast('修改已保存', 'ok');
+      }
+    } catch (e) {
+      toast(errMsg(e), 'err');
+    } finally {
+      if (alive.current) setSaving(false);
+    }
+  };
+
+  const srcText = rec.source === 'ai' ? 'AI 帮记' : rec.source === 'import' ? '导入' : rec.source === 'manual' ? '手动' : rec.source;
+  const srcCls = rec.source === 'ai' ? 'badge--c' : rec.source === 'import' ? 'badge--b' : 'badge--muted';
+  const toneCls = m.tone === 'b' ? 'badge--b' : m.tone === 'y' ? 'badge--y' : m.tone === 'c' ? 'badge--c' : 'badge--m';
+
+  const hasEditPhoto = !!(photoUrl || art) || (upload && upload.stage !== 'done');
+
+  return (
+    <div className="layer layer--full" id="recordLayer">
+      <div className="layer__panel" role="dialog" aria-modal="true" aria-labelledby="recordDetailTitleM">
+        <div className="sheet-head" style={{ paddingTop: 6 }}>
+          <button type="button" className="icon-btn icon-btn--plain" aria-label={editing ? '取消编辑' : '返回'} onClick={editing ? () => setEditing(false) : onClose}>
+            <Icon name="chevron-left" size="22px" />
+          </button>
+          <h3 id="recordDetailTitleM">{editing ? '编辑记录' : '记录详情'}</h3>
+          {editing ? (
+            <span className={'badge ' + toneCls}>{m.label}</span>
+          ) : (
+            <button type="button" className="detail-share-btn" id="recordShareBtn" aria-label="生成分享图片" onClick={onShare}>
+              <Icon name="share" size="15px" />
+              分享
+            </button>
+          )}
+        </div>
+
+        {editing ? (
+          <>
+            <div className="form-scroll">
+              <div className="form-body" id="recordEditBody">
+                <div className="field">
+                  <span className="field-label">照片</span>
+                  <div className="media-pick">
+                    <div className={hasEditPhoto ? 'art-thumb' : 'art-thumb rec-ph'} style={{ display: 'grid', placeItems: 'center' }}>
+                      {photoUrl ? (
+                        <img className="photo-thumb" src={photoUrl} alt="已选择的照片" />
+                      ) : art ? (
+                        <Art kind={art} />
+                      ) : (
+                        <span className="card-sub" style={{ padding: 22, textAlign: 'center' }}>
+                          这条记录还没有照片
+                          <br />
+                          可以选一张照片，或使用示例照片
+                        </span>
+                      )}
+                    </div>
+                    {upload ? <UploadFileCard upload={upload} /> : null}
+                    <input
+                      ref={fileRef}
+                      type="file"
+                      id="editPhotoFile"
+                      accept="image/*"
+                      capture="environment"
+                      className="sr-only"
+                      aria-label="选择新照片"
+                      onChange={(e) => {
+                        pickPhoto(e.target.files && e.target.files[0]);
+                        e.target.value = '';
+                      }}
+                    />
+                    <div className="od-cluster" style={{ '--od-gap': '8px' } as CSSProperties}>
+                      <button type="button" className="btn btn--blue btn--sm" id="editPhotoPick" disabled={!!upload && upload.stage !== 'done'} onClick={() => fileRef.current?.click()}>
+                        <Icon name="camera" size="17px" />
+                        {photoUrl || art ? '更换照片' : '选择照片'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn--sm"
+                        onClick={() => {
+                          setUpload(null);
+                          setPhotoUrl(null);
+                          setPhotoId(null);
+                          setArt('photo');
+                        }}
+                      >
+                        用示例照片
+                      </button>
+                      {photoUrl || art ? (
+                        <button
+                          type="button"
+                          className="btn btn--ghost btn--sm"
+                          id="editPhotoClear"
+                          onClick={() => {
+                            setUpload(null);
+                            setPhotoUrl(null);
+                            setPhotoId(null);
+                            setArt(null);
+                            if (fileRef.current) fileRef.current.value = '';
+                          }}
+                        >
+                          移除照片
+                        </button>
+                      ) : null}
+                    </div>
+                    <p className="hint" style={{ fontSize: 12, color: 'var(--ink-3)' }}>
+                      上传前自动压缩到 ≤ 5 MB；保存后旧照片文件会从磁盘一并删除。
+                    </p>
+                  </div>
+                </div>
+                <div className="field">
+                  <label htmlFor="editDetail">备注内容</label>
+                  <textarea
+                    className="textarea"
+                    id="editDetail"
+                    rows={5}
+                    placeholder="写下这条记录的备注…"
+                    value={editDetail}
+                    onChange={(e) => setEditDetail(e.target.value)}
+                  />
+                  <span className="hint">这里只能修改备注内容和照片；标题、时间、类型请到桌面端时间线里编辑。</span>
+                </div>
+              </div>
+            </div>
+            <div className="form-foot" id="recordEditFoot">
+              <button type="button" className="btn btn--ghost" onClick={() => setEditing(false)}>
+                取消
+              </button>
+              <button type="button" className="btn btn--primary" id="recordEditSave" disabled={saving} onClick={saveEdit}>
+                {saving ? (
+                  <span className="spin" style={{ display: 'inline-flex' }}>
+                    <Icon name="refresh" size="18px" />
+                  </span>
+                ) : (
+                  <Icon name="check" size="18px" />
+                )}
+                {saving ? '保存中…' : '保存修改'}
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="form-scroll">
+              <div className="form-body" id="recordDetailBodyM">
+                {hasMedia ? (
+                  <div className="detail-hero art-thumb" style={{ position: 'relative' }}>
+                    {rec.photo ? <img className="photo-thumb" src={rec.photo} alt={rec.title + ' 的照片'} /> : <Art kind={rec.media as string} />}
+                  </div>
+                ) : (
+                  <div className="card card--tape" style={{ display: 'grid', justifyItems: 'center', gap: 6, padding: 22, textAlign: 'center' }}>
+                    <span aria-hidden="true">
+                      <Mascot kind="rabbit" size={84} />
+                    </span>
+                    <b className="hand" style={{ fontSize: 18 }}>
+                      这条记录没有附带照片
+                    </b>
+                    <span className="card-sub">点下面的“编辑”可以补上照片。</span>
+                  </div>
+                )}
+                <div>
+                  <div className="od-cluster" style={{ '--od-gap': '6px', marginBottom: 6 } as CSSProperties}>
+                    <span className={'tl-card__ico tone-' + m.tone} style={{ width: 30, height: 30 }}>
+                      <Icon name={m.icon} size="17px" />
+                    </span>
+                    <span className={'badge ' + toneCls}>{m.label}</span>
+                    <span className={'badge ' + srcCls}>{srcText}</span>
+                    {hasMedia ? <span className="badge badge--m">含照片</span> : null}
+                  </div>
+                  <div className="detail-title">{rec.title}</div>
+                  <span className="detail-date">
+                    <Icon name="clock" size="15px" />
+                    {dateCN(date)} {rec.time} · {babyName}
+                  </span>
+                </div>
+                <div className="card card--flat">
+                  <p className="detail-note" style={{ whiteSpace: 'pre-wrap' }}>
+                    {rec.detail || '这条记录没有填写备注。'}
+                  </p>
+                </div>
+                <div className="inline-note">
+                  <span>
+                    <Icon name="info" size="16px" />
+                  </span>
+                  <span>可以点右上角的“分享”把这条记录生成图片卡片；点下面的“编辑”修改备注或照片。</span>
+                </div>
+              </div>
+            </div>
+            <div className="form-foot form-foot--split" id="recordFoot">
+              <button type="button" className="btn btn--primary" id="recordEditBtn" onClick={startEdit}>
+                <Icon name="pencil" size="17px" />
+                编辑
+              </button>
+              <button type="button" className="btn btn--danger" id="recordDetailDel" onClick={onDelete}>
+                <Icon name="trash" size="17px" />
+                删除这条记录
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================
+   疫苗接种清单（全屏弹层，手机端只读：点 ✓ 完成 / 取消完成）
+   ============================================================ */
+
+export function VaccineLayer({
+  baby,
+  onToggle,
+  onClose,
+}: {
+  baby: MobileBaby;
+  onToggle: (v: VaccineItem) => Promise<void>;
+  onClose: () => void;
+}) {
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const { pending, done } = sortVaccines(baby.vaccines, baby.birthDate, baby.today);
+  const todayMs = new Date(baby.today + 'T00:00:00').getTime();
+
+  const toggle = async (v: VaccineItem) => {
+    if (busyId) return;
+    setBusyId(v.id);
+    try {
+      await onToggle(v);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const row = (v: VaccineItem) => {
+    const plan = baby.birthDate ? addMonths(baby.birthDate, v.month) : '';
+    const overdueDays = !v.done && plan ? Math.floor((todayMs - new Date(plan + 'T00:00:00').getTime()) / 86400000) : 0;
+    return (
+      <div key={v.id} className={'card vaccine-row' + (v.done ? ' is-done' : '')} data-vaccine={v.id}>
+        <button
+          type="button"
+          className="vaccine-check"
+          aria-pressed={v.done}
+          disabled={busyId === v.id}
+          aria-label={v.done ? '取消完成 ' + v.name : '标记完成 ' + v.name}
+          onClick={() => toggle(v)}
+        >
+          {v.done ? <Icon name="check" size="18px" /> : busyId === v.id ? <span className="spin">…</span> : null}
+        </button>
+        <div className="vaccine-row__main">
+          <div className="vaccine-row__name">
+            {v.name}
+            {v.dose ? <span className="badge badge--muted">{v.dose}</span> : null}
+            {overdueDays > 0 ? <span className="badge badge--c">已逾期 {overdueDays} 天</span> : null}
+          </div>
+          <div className="vaccine-row__sub">
+            <span>{vaccineMonthLabel(v.month)}</span>
+            {plan ? <span>· 计划 {plan}</span> : null}
+            {v.note ? <span>· {v.note}</span> : null}
+            {v.done && v.doneDate ? <span>· 完成于 {v.doneDate}</span> : null}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="layer layer--full" id="vaccineLayer">
+      <div className="layer__panel" role="dialog" aria-modal="true" aria-labelledby="vaccineTitle">
+        <div className="sheet-head" style={{ paddingTop: 6 }}>
+          <button type="button" className="icon-btn icon-btn--plain" aria-label="返回" onClick={onClose}>
+            <Icon name="chevron-left" size="22px" />
+          </button>
+          <h3 id="vaccineTitle">疫苗接种</h3>
+          <span className="badge badge--y" id="vacPendingBadge">
+            {pending.length} 项待接种
+          </span>
+        </div>
+        <div className="form-scroll">
+          <div className="form-body" id="vaccineBody">
+            <p className="card-sub">
+              {baby.name} · 按接种月份排好的清单：越接近今天的越靠上；已完成按完成时间倒序排在下面。点 ○ 标记完成，点已完成的 ✓ 取消完成。
+            </p>
+            {!pending.length && !done.length ? (
+              <div className="empty">
+                <span aria-hidden="true">
+                  <Mascot kind="rabbit" size={96} />
+                </span>
+                <span className="empty__title">还没有疫苗项目</span>
+                <span style={{ fontSize: 13.5 }}>请到桌面端「疫苗接种」页添加。</span>
+              </div>
+            ) : (
+              <>
+                <div className="sec-head" style={{ marginTop: 2 }}>
+                  <h3>待接种</h3>
+                  <span className="badge badge--b">{pending.length}</span>
+                </div>
+                {pending.length ? <div className="vaccine-list">{pending.map(row)}</div> : <p className="card-sub">所有疫苗都已完成啦。</p>}
+                {done.length ? (
+                  <>
+                    <div className="sec-head">
+                      <h3>已完成</h3>
+                      <span className="badge badge--m">{done.length}</span>
+                    </div>
+                    <div className="vaccine-list">{done.map(row)}</div>
+                  </>
+                ) : null}
+              </>
+            )}
+            <p className="card-sub" style={{ textAlign: 'center' }}>
+              增删改疫苗项目、修改完成日期请在桌面端「疫苗接种」页操作
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================
+   审计日志（全屏弹层）：日期 / 设备 / 操作 / 对象 / 来源筛选，可单独或联合
+   ============================================================ */
+
+export function AuditLayer({ audit, onClose }: { audit: AuditEntry[]; onClose: () => void }) {
+  const [filters, setFilters] = useState<AuditFilters>(EMPTY_AUDIT_FILTERS);
+  const opts = auditOptions(audit);
+  const list = filterAudit(audit, filters);
+  const active = (Object.keys(EMPTY_AUDIT_FILTERS) as (keyof AuditFilters)[]).some((k) => filters[k] !== EMPTY_AUDIT_FILTERS[k]);
+  const setF = (k: keyof AuditFilters, v: string) => setFilters((f) => ({ ...f, [k]: v }));
+
+  const select = (id: string, label: string, key: keyof AuditFilters, allLabel: string, values: string[]) => (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <select className="select" id={id} value={filters[key]} onChange={(e) => setF(key, e.target.value)}>
+        <option value="all">{allLabel}</option>
+        {values.map((v) => (
+          <option key={v} value={v}>
+            {v}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+
+  return (
+    <div
+      className="layer layer--full"
+      id="auditLayer"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="layer__panel" role="dialog" aria-modal="true" aria-labelledby="auditTitle">
+        <div className="sheet-head" style={{ paddingTop: 6 }}>
+          <button type="button" className="icon-btn icon-btn--plain" aria-label="返回" onClick={onClose}>
+            <Icon name="chevron-left" size="22px" />
+          </button>
+          <h3 id="auditTitle">审计日志</h3>
+          <span className="badge badge--b">只记写操作</span>
+        </div>
+        <div className="form-scroll">
+          <div className="form-body" id="auditBody">
+            <p className="card-sub">只记录写操作（新增、编辑、删除、导入、导出、备份、恢复等），查看不记录。下面五个条件可以单独用，也可以多项同时选（取交集）。</p>
+            <div className="card audit-filters audit-filters--mobile" role="search" aria-label="审计日志筛选">
+              {select('mafDate', '日期', 'date', '全部日期', opts.dates)}
+              {select('mafSource', '来源', 'source', '全部来源', opts.sources)}
+              {select('mafDevice', '设备', 'device', '全部设备', opts.devices)}
+              {select('mafOp', '操作', 'op', '全部操作', opts.ops)}
+              {select('mafObject', '对象', 'object', '全部对象', opts.objects)}
+            </div>
+            <div className="audit-count-row">
+              <span className="card-sub" id="auditCount">
+                当前 {list.length} 条{active ? '（共 ' + audit.length + ' 条）' : ''}
+              </span>
+              {active ? (
+                <button type="button" className="btn btn--sm" id="auditResetMobile" onClick={() => setFilters(EMPTY_AUDIT_FILTERS)}>
+                  <Icon name="refresh" size="15px" />
+                  重置筛选
+                </button>
+              ) : null}
+            </div>
+            {list.length ? (
+              list.map((a, i) => {
+                const srcCls = a.source === 'AI' ? 'badge--c' : a.source === '导入' ? 'badge--b' : 'badge--muted';
+                return (
+                  <article key={a.time + '-' + i} className="card audit-item">
+                    <div className="audit-item__top">
+                      <span className="audit-item__type">
+                        {a.op} · {a.object}
+                      </span>
+                      <span className={'badge ' + srcCls}>{a.source}</span>
+                      <span className="audit-item__time">{a.time}</span>
+                    </div>
+                    <div className="audit-item__obj">{a.summary}</div>
+                    <div className="audit-item__meta">
+                      <span>
+                        {a.device}（{a.deviceId}）
+                      </span>
+                      <span>IP {a.ip}</span>
+                    </div>
+                  </article>
+                );
+              })
+            ) : (
+              <div className="empty">
+                <span style={{ width: 130 }} aria-hidden="true">
+                  <Art kind="note" />
+                </span>
+                <span className="empty__title">没有符合条件的操作日志</span>
+                <span style={{ fontSize: '13.5px' }}>放宽或重置筛选条件再试试。</span>
+                {active ? (
+                  <button type="button" className="btn btn--sm" onClick={() => setFilters(EMPTY_AUDIT_FILTERS)}>
+                    清空筛选条件
+                  </button>
+                ) : null}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+

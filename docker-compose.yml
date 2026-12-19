@@ -1,0 +1,46 @@
+services:
+  app:
+    build: .
+    image: baby-growth-diary:latest
+    restart: unless-stopped
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - DATA_DIR=/app/data
+    volumes:
+      # 数据卷：SQLite 数据库 app.db、上传的图片 media/、备份 backups/
+      - bg_data:/app/data
+      # 如果希望数据直接落在宿主机目录（如 NAS 的 /volume1/docker/baby-growth/data），
+      # 注释上面的 bg_data 卷并启用下面一行（注意宿主机目录需允许容器内 uid 1001 写入）：
+      # - ./data:/app/data
+    # 方案 C：已有反向代理 / 直接内网 HTTP 访问时，取消下面两行并停用 caddy 服务
+    # ports:
+    #   - "3000:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  caddy:
+    image: caddy:2.10-alpine
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      - SITE_ADDRESS=${SITE_ADDRESS:-localhost}
+      - TZ=${TZ:-Asia/Shanghai}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  bg_data:
+  caddy_data:
+  caddy_config:

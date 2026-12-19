@@ -1,0 +1,8 @@
+# 域名 / 地址由 .env 里的 SITE_ADDRESS 决定：
+#   - 公网域名或 DDNS（推荐）：baby.example.com  → Caddy 自动申请 Let's Encrypt 证书
+#   - 只有内网：baby.lan 配合 `tls internal`（手机需安装并信任 Caddy 根证书，否则摄像头/麦克风不可用）
+#   - 本机验证：localhost（Caddy 本地 CA，自签）
+{$SITE_ADDRESS:localhost} {
+	encode zstd gzip
+	reverse_proxy app:3000
+}

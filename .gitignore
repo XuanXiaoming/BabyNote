@@ -1,0 +1,11 @@
+node_modules/
+.next/
+out/
+next-env.d.ts
+*.tsbuildinfo
+.DS_Store
+
+# 运行时数据（SQLite、媒体、备份）与本地环境
+data/
+.env
+.env.local

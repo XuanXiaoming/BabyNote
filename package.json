@@ -1,0 +1,30 @@
+{
+  "name": "baby-growth-diary",
+  "version": "1.0.0",
+  "private": true,
+  "description": "宝宝成长记 —— 家庭 NAS 宝宝成长记录应用（Next.js + SQLite + Docker），源自 Open Design 手绘童真设计系统原型",
+  "scripts": {
+    "dev": "next dev",
+    "dev:lan": "next dev -H 0.0.0.0",
+    "build": "next build",
+    "start": "next start",
+    "start:lan": "next start -H 0.0.0.0",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "fflate": "^0.8.4",
+    "html-to-image": "^1.11.13",
+    "next": "16.5.3",
+    "react": "19.2.0",
+    "react-dom": "19.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "typescript": "^5.7.0"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

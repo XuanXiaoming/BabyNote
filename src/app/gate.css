@@ -1,0 +1,5 @@
+.gate { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+.gate__card { display: grid; gap: 10px; justify-items: center; padding: 28px 24px; max-width: 440px; text-align: center; }
+.gate__card b { font-family: var(--font-hand); font-size: 25px; }
+.gate__card p { font-size: 13.5px; color: var(--ink-2); line-height: 1.65; }
+.gate__links { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
