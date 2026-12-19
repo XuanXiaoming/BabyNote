@@ -33,9 +33,6 @@
 - **里程碑 / 统计**：与桌面端同一套数据和图表。
 - **设置**：宝宝管理、设备命名、DeepSeek API Key（同样带能力指示灯）、主题、备份状态（立即备份 / 下载）、导入导出、审计日志（五条件筛选）。
 
-### 分享卡片页 `/share-card`
-- 3:4 竖版 + 1:1 方版并排预览的模板页（展示照片在上、故事在下的卡片规范）。
-
 ### AI 与语音转文字（DeepSeek）
 - 供应商固定为 **DeepSeek**，Key 由用户在「设置 → 设备命名与 AI」填写并点「测试」：
   - 未填写时提示「AI 帮记与语音转文字暂不可用」，手机端点 AI 帮记会看到说明与「去设置填写 Key」。
@@ -150,14 +147,14 @@ docker compose up -d --build
 ├─ Dockerfile / docker-compose.yml / Caddyfile / .env.example / .dockerignore
 ├─ next.config.mjs             Next 配置（standalone 输出、局域网 dev 放行、隐藏 Next 浮标）
 ├─ src/
+│  ├─ proxy.ts                 设备入口服务端重定向：访问 / 时按 UA 跳到 /desktop 或 /mobile（?to= 强制）
 │  ├─ instrumentation.ts       启动每日备份调度（每天 03:00 后首次运行触发，保留 3 份）
 │  ├─ app/
 │  │  ├─ layout.tsx            根布局（主题启动脚本 + ThemeProvider + viewport-fit/theme-color + 全局样式）
 │  │  ├─ globals.css           设计变量（tokens）+ 跨页面共用组件样式（日期控件、AI 能力灯、光箱、档案、疫苗…）
-│  │  ├─ page.tsx  gate.css    `/` 设备入口：按 UA / 触屏 + 屏宽跳转 `/mobile` 或 `/desktop`（?to= 强制）
+│  │  ├─ page.tsx  gate.css    `/` 设备入口：服务端 `src/proxy.ts` 按 UA 直接 307 到 `/mobile` 或 `/desktop`，Mac/iPad 等再由本页客户端按触屏 + 屏宽判断（?to= 强制）
 │  │  ├─ desktop/              `/desktop` 桌面端工作台（page.tsx + desktop.css）
 │  │  ├─ mobile/               `/mobile` 手机端（page.tsx + mobile.css，真机全屏 / 桌面手机壳预览）
-│  │  ├─ share-card/           `/share-card` 分享卡片模板页
 │  │  └─ api/                  REST API（全部 Node runtime）：
 │  │     ├─ state              聚合读取（宝宝列表、当前宝宝详情、记录、审计、备份、设置）
 │  │     ├─ babies / babies/[id] / babies/[id]/docs / babies/[id]/milestones   宝宝档案与关键图片、里程碑项目
@@ -194,7 +191,7 @@ docker compose up -d --build
 │                              backup.ts（备份/恢复/每日调度）、transfer.ts（导出/导入）、teeth.ts、scheduler.ts、http.ts
 ├─ public/sw.js                自毁 Service Worker：清理此前别的项目在本机残留的旧 SW 与缓存
 ├─ data/                       运行时数据（已 gitignore；Docker 内是数据卷）
-├─ desktop.html / mobile.html / share-card.html / index.html / assets/ / DESIGN.md   原始 Open Design 原型（仅作设计参照，运行时不依赖）
+├─ desktop.html / mobile.html / share-card.html / index.html / assets/ / DESIGN.md   原始 Open Design 原型（仅作设计参照，运行时不依赖；原型的独立分享卡片模板 `share-card.html` 不再提供 Next 路由，应用内记录详情 / 里程碑详情的「分享」已包含同一套卡片）
 └─ README.md
 ```
 
