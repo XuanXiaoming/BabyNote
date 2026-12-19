@@ -1,4 +1,4 @@
-import { auditCtxFromRequest, getSetting, setSetting, writeAudit } from '@/lib/server/db';
+import { auditCtxFromRequest, deviceIdFromRequest, getSetting, setSetting, writeAudit } from '@/lib/server/db';
 import { fail, json, readJson, str } from '@/lib/server/http';
 import { getSettingsPublic } from '@/lib/server/state';
 import { testAiKey } from '@/lib/server/ai';
@@ -25,7 +25,7 @@ export async function POST(req: Request) {
     };
     setSetting('ai_caps', JSON.stringify(caps));
     writeAudit(auditCtxFromRequest(req), '修改', 'AI 设置', `测试 DeepSeek API Key：对话解析${result.chat.ok ? '通过' : '未通过'}，语音转文字${result.asr.ok ? '通过' : '未通过'}`, '手动');
-    return json({ result, caps, settings: getSettingsPublic() });
+    return json({ result, caps, settings: getSettingsPublic(deviceIdFromRequest(req)) });
   } catch (e) {
     return fail(e);
   }

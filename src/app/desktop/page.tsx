@@ -2005,6 +2005,7 @@ export default function DesktopPage() {
                   className="input"
                   id="setDevice"
                   maxLength={30}
+                  placeholder="例如：客厅平板 / 书房电脑"
                   value={setDeviceInput}
                   onChange={(e) => setSetDeviceInput(e.target.value)}
                   onKeyDown={(e) => {
@@ -2015,7 +2016,7 @@ export default function DesktopPage() {
                   保存
                 </button>
               </div>
-              <span className="hint">用于审计日志里的设备名（当前：{settings.deviceName}）。</span>
+              <span className="hint">用于这台设备写出的审计日志（当前：{settings.deviceName || '未命名设备'}）。每台设备各自保存，只影响自己。</span>
             </div>
             <AiKeyField
               settings={settings}

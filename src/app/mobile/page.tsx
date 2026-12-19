@@ -1237,7 +1237,7 @@ export default function MobilePage() {
                   <div className="set-row set-row--col">
                     <div className="set-row__text">
                       <span className="set-row__title">设备命名</span>
-                      <span className="set-row__sub">用于审计日志里的设备名（当前：{settings?.deviceName || '—'}）</span>
+                      <span className="set-row__sub">用于这台设备写出的审计日志（当前：{settings?.deviceName || '未命名设备'}）。每台设备各自保存，只影响自己。</span>
                     </div>
                     <div className="input-group">
                       <input
@@ -1245,6 +1245,7 @@ export default function MobilePage() {
                         className="input"
                         id="deviceName"
                         aria-label="设备名称"
+                        placeholder="例如：我的手机"
                         maxLength={30}
                         value={deviceNameInput}
                         onChange={(e) => setDeviceNameInput(e.target.value)}

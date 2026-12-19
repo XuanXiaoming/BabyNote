@@ -1,4 +1,4 @@
-import { all, get, getSetting, todayStr, type BabyRow } from './db';
+import { all, get, getDeviceName, getSetting, todayStr, type BabyRow } from './db';
 import { listBackupFiles } from './backup';
 import { ageTextOf, type AuditEntry, type MilestoneItem, type Rec, type ToothRecord, type VaccineItem } from '@/lib/data';
 
@@ -144,7 +144,7 @@ export interface BackupInfo {
   size: number;
 }
 
-export function getSettingsPublic() {
+export function getSettingsPublic(deviceId = '') {
   const key = getSetting('ai_key', '');
   let caps: { chat: boolean; asr: boolean; message?: string; testedAt?: string } | null = null;
   try {
@@ -154,10 +154,11 @@ export function getSettingsPublic() {
     caps = null;
   }
   const masked = key ? key.slice(0, 3) + '••••' + key.slice(-4) : '';
-  return { deviceName: getSetting('device_name', '客厅平板'), aiKeySet: !!key, aiKeyMasked: masked, aiCaps: caps };
+  /* 设备名称按设备分别保存；未命名时返回空字符串，界面显示占位 / 「未命名设备」 */
+  return { deviceName: deviceId ? getDeviceName(deviceId) : '', aiKeySet: !!key, aiKeyMasked: masked, aiCaps: caps };
 }
 
-export function buildState(babyId?: string | null) {
+export function buildState(babyId?: string | null, deviceId = '') {
   const today = todayStr();
   const babyRows = all<Record<string, unknown>>('SELECT * FROM babies ORDER BY created_at ASC, rowid ASC');
   const babies = babyRows.map((r) => mapBaby(r as unknown as BabyRow, today));
@@ -178,7 +179,7 @@ export function buildState(babyId?: string | null) {
   }
   const audit = all('SELECT * FROM audit_logs ORDER BY time DESC, rowid DESC LIMIT 500').map(mapAuditRow);
   const backups = listBackupFiles();
-  return { today, nowTime: '', babies, baby: babyDetail, records, audit, backups, settings: getSettingsPublic() };
+  return { today, nowTime: '', babies, baby: babyDetail, records, audit, backups, settings: getSettingsPublic(deviceId) };
 }
 
 /** 审计日志中某个对象是否引用存在（供路由复用） */

@@ -113,6 +113,12 @@ CREATE TABLE IF NOT EXISTS records (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS devices (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  last_seen_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS audit_logs (
   id TEXT PRIMARY KEY,
   time TEXT NOT NULL,
@@ -131,16 +137,25 @@ CREATE INDEX IF NOT EXISTS idx_vaccines_baby ON vaccines(baby_id);
 CREATE INDEX IF NOT EXISTS idx_docs_baby ON baby_docs(baby_id);
 `;
 
-const g = globalThis as unknown as { __bgDb?: DatabaseSync | null };
+const g = globalThis as unknown as { __bgDb?: DatabaseSync | null; __bgSchemaV?: number };
+/** 表结构版本：新增表 / 加列时 +1，已有连接（含开发模式热更新复用的连接）会重新执行 CREATE IF NOT EXISTS */
+const SCHEMA_VERSION = 2;
 
 export function getDb(): DatabaseSync {
-  if (g.__bgDb) return g.__bgDb;
+  if (g.__bgDb) {
+    if (g.__bgSchemaV !== SCHEMA_VERSION) {
+      g.__bgDb.exec(SCHEMA);
+      g.__bgSchemaV = SCHEMA_VERSION;
+    }
+    return g.__bgDb;
+  }
   ensureDirs();
   const db = new DatabaseSync(dbFile());
   db.exec('PRAGMA journal_mode = WAL;');
   db.exec('PRAGMA foreign_keys = ON;');
   db.exec(SCHEMA);
   g.__bgDb = db;
+  g.__bgSchemaV = SCHEMA_VERSION;
   return db;
 }
 
@@ -225,6 +240,51 @@ export function deleteSetting(key: string) {
 
 /* ---------- 审计 ---------- */
 
+export const DEFAULT_DEVICE_NAME = '未命名设备';
+
+function cookieValue(req: Request, name: string): string {
+  const raw = req.headers.get('cookie') || '';
+  for (const part of raw.split(';')) {
+    const i = part.indexOf('=');
+    if (i === -1) continue;
+    if (part.slice(0, i).trim() === name) {
+      const v = part.slice(i + 1).trim();
+      try {
+        return decodeURIComponent(v);
+      } catch {
+        return v;
+      }
+    }
+  }
+  return '';
+}
+
+/**
+ * 当前请求来自哪台设备：优先读 proxy 下发的 bg_did Cookie（每个浏览器 / 设备一个独立 id），
+ * 没有 Cookie 时退回按 UA 哈希，保证老客户端或脚本调用也能记账。
+ */
+export function deviceIdFromRequest(req: Request): string {
+  const did = cookieValue(req, 'bg_did');
+  if (/^dev-[0-9a-f]{6,16}$/.test(did)) return did;
+  const ua = req.headers.get('user-agent') || 'unknown';
+  return 'dev-' + crypto.createHash('sha1').update(ua).digest('hex').slice(0, 4);
+}
+
+/** 某台设备在设置里保存的名字（未命名时为空字符串） */
+export function getDeviceName(deviceId: string): string {
+  const row = get<{ name: string }>('SELECT name FROM devices WHERE id = ?', [deviceId]);
+  return (row && row.name) || '';
+}
+
+/** 保存 / 修改某台设备的设备名称（只影响这台设备写出的审计日志） */
+export function setDeviceName(deviceId: string, name: string) {
+  const now = stampStr();
+  run(
+    'INSERT INTO devices (id, name, created_at, last_seen_at) VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, last_seen_at = excluded.last_seen_at',
+    [deviceId, name, now, now],
+  );
+}
+
 export interface AuditCtx {
   deviceId: string;
   device: string;
@@ -235,9 +295,8 @@ export function auditCtxFromRequest(req: Request): AuditCtx {
   const h = req.headers;
   const xff = h.get('x-forwarded-for') || '';
   const ip = (xff.split(',')[0] || h.get('x-real-ip') || '127.0.0.1').trim();
-  const ua = h.get('user-agent') || 'unknown';
-  const deviceId = 'dev-' + crypto.createHash('sha1').update(ua).digest('hex').slice(0, 4);
-  const device = getSetting('device_name', '') || '未命名设备';
+  const deviceId = deviceIdFromRequest(req);
+  const device = getDeviceName(deviceId) || DEFAULT_DEVICE_NAME;
   return { deviceId, device, ip };
 }
 
