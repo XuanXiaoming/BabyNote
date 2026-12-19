@@ -4,23 +4,35 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import './mobile.css';
 import { Art, Icon, Mascot } from '@/components/Icon';
 import { ToastRegion, useToasts } from '@/components/Toasts';
-import { MobileBarChart, MobileLineChart, SleepRhythmChart } from '@/components/Charts';
+import dynamic from 'next/dynamic';
 import { useTheme, type ThemePref } from '@/components/ThemeProvider';
 import { THEME_ICON, THEME_LABEL } from '@/components/ThemeSeg';
-import { AiKeyField } from '@/components/AiKeyField';
-import { BabyProfile } from '@/components/BabyProfile';
-import { VaccineBrief } from '@/components/VaccineBrief';
+import type { FormRequest, MobileSaveRec } from '@/components/mobile/FormLayer';
+import type { AiDraft } from '@/components/mobile/AiLayer';
+import type { ShareCardData } from '@/components/mobile/Layers';
 import { DatePickButton } from '@/components/DatePickButton';
 import { PillSelect } from '@/components/PillSelect';
 import { WidgetTools } from '@/components/WidgetTools';
-import { FormLayer, type FormRequest, type MobileSaveRec } from '@/components/mobile/FormLayer';
-import { AiLayer, type AiDraft } from '@/components/mobile/AiLayer';
-import { AuditLayer, DataLayer, MsManageLayer, RecordDetailLayer, ShareLayer, type ShareCardData } from '@/components/mobile/Layers';
 import type { MobileBaby } from '@/components/mobile/types';
+
+/* 按需加载：统计图表、AI / 表单 / 分享 / 导入导出 / 审计 / 档案等全屏层只在用到时才下载并渲染 */
+const MobileLineChart = dynamic(() => import('@/components/Charts').then((m) => m.MobileLineChart), { ssr: false });
+const MobileBarChart = dynamic(() => import('@/components/Charts').then((m) => m.MobileBarChart), { ssr: false });
+const SleepRhythmChart = dynamic(() => import('@/components/Charts').then((m) => m.SleepRhythmChart), { ssr: false });
+const AiKeyField = dynamic(() => import('@/components/AiKeyField').then((m) => m.AiKeyField), { ssr: false });
+const BabyProfile = dynamic(() => import('@/components/BabyProfile').then((m) => m.BabyProfile), { ssr: false });
+const VaccineBrief = dynamic(() => import('@/components/VaccineBrief').then((m) => m.VaccineBrief), { ssr: false });
+const FormLayer = dynamic(() => import('@/components/mobile/FormLayer').then((m) => m.FormLayer), { ssr: false });
+const AiLayer = dynamic(() => import('@/components/mobile/AiLayer').then((m) => m.AiLayer), { ssr: false });
+const AuditLayer = dynamic(() => import('@/components/mobile/Layers').then((m) => m.AuditLayer), { ssr: false });
+const DataLayer = dynamic(() => import('@/components/mobile/Layers').then((m) => m.DataLayer), { ssr: false });
+const MsManageLayer = dynamic(() => import('@/components/mobile/Layers').then((m) => m.MsManageLayer), { ssr: false });
+const RecordDetailLayer = dynamic(() => import('@/components/mobile/Layers').then((m) => m.RecordDetailLayer), { ssr: false });
+const ShareLayer = dynamic(() => import('@/components/mobile/Layers').then((m) => m.ShareLayer), { ssr: false });
 import { apiDelete, apiGet, apiPatch, apiPost, errMsg } from '@/lib/client-api';
 import { chartRange, computeBabyStats } from '@/lib/stats-client';
 import type { ApiSettings, ApiState } from '@/lib/api-types';
-import { TODAY, TYPES, TYPE_KEYS, addMonths, dateCN, sortVaccines, vaccineMonthLabel, weekdayCN, type Rec, type RecType, type ToastKind, type VaccineItem } from '@/lib/data';
+import { TODAY, TYPES, TYPE_KEYS, addMonths, dateCN, sortVaccines, vaccineMonthLabel, weekdayCN, type AuditEntry, type Rec, type RecType, type ToastKind, type VaccineItem } from '@/lib/data';
 import { dateLabelYMD, groupByDate, selectTimelineMobile } from '@/lib/timeline';
 import { useIncrementalLimit } from '@/lib/useIncrementalLimit';
 import { useWidgetOrder } from '@/lib/useWidgetOrder';
@@ -100,7 +112,7 @@ export default function MobilePage() {
   const babiesList = state?.babies || [];
   const babyDetail = state?.baby || null;
   const records = useMemo(() => state?.records || [], [state]);
-  const audit = useMemo(() => state?.audit || [], [state]);
+  const [audit, setAudit] = useState<AuditEntry[]>([]);
   const backups = useMemo(() => state?.backups || [], [state]);
   const settings: ApiSettings | null = state?.settings || null;
   const today = state?.today || TODAY;
@@ -200,6 +212,17 @@ export default function MobilePage() {
 
   /* ---------- 弹层工具 ---------- */
   const isOpen = (id: string) => stack.indexOf(id) !== -1;
+  /* 审计日志按需加载：打开审计层时才请求 /api/audit */
+  const openAudit = () => {
+    openLayer('auditLayer');
+    apiGet<{ audit: AuditEntry[] }>('/api/audit')
+      .then((r) => setAudit(Array.isArray(r.audit) ? r.audit : []))
+      .catch(() => {
+        /* 忽略：下次打开重试 */
+      });
+  };
+  /* 后打开的弹层永远盖在先打开的上面（例如从记录详情里点分享，分享卡片必须浮在详情之上） */
+  const layerStyle = (id: string): CSSProperties => ({ '--layer-z': 45 + Math.max(0, stack.indexOf(id)) } as CSSProperties);
 
   const openLayer = (id: string) => {
     setStack((s) => [...s.filter((x) => x !== id), id]);
@@ -1350,7 +1373,7 @@ export default function MobilePage() {
                   <div className="card">{renderOnboarding(true)}</div>
                 ) : (
                   <div className="od-stack" style={{ '--od-gap': '12px' } as CSSProperties} id="statsBody">
-                    {renderStatsBody()}
+                    {screen === 'stats' ? renderStatsBody() : null}
                   </div>
                 )}
               </section>
@@ -1435,7 +1458,7 @@ export default function MobilePage() {
                     </div>
                   </div>
                   <div className="set-row set-row--col">
-                    {settings ? (
+                    {screen === 'settings' && settings ? (
                       <AiKeyField
                         settings={settings}
                         inputId="mobileAiKey"
@@ -1531,7 +1554,7 @@ export default function MobilePage() {
                       <Icon name="chevron-right" size="20px" />
                     </span>
                   </button>
-                  <button type="button" className="set-row" id="auditBtn" style={{ width: '100%', border: 0, background: 'none', textAlign: 'left' }} onClick={() => openLayer('auditLayer')}>
+                  <button type="button" className="set-row" id="auditBtn" style={{ width: '100%', border: 0, background: 'none', textAlign: 'left' }} onClick={openAudit}>
                     <span className="set-ico tone-y">
                       <Icon name="history" size="20px" />
                     </span>
@@ -1601,7 +1624,7 @@ export default function MobilePage() {
 
           {/* 记录类型选择 */}
           {isOpen('recSheet') ? (
-            <div className="layer" id="recSheet" onClick={backdropClick}>
+            <div className="layer" id="recSheet" style={layerStyle('recSheet')} onClick={backdropClick}>
               <div className="layer__panel" role="dialog" aria-modal="true" aria-labelledby="recSheetTitle">
                 <div className="sheet-handle" />
                 <div className="sheet-head">
@@ -1639,6 +1662,7 @@ export default function MobilePage() {
 
           {/* 记录表单（全屏） */}
           {isOpen('formLayer') && formReq ? (
+            <div className="layer-host" style={layerStyle('formLayer')}>
             <FormLayer
               key={formReq.key}
               request={formReq}
@@ -1651,10 +1675,12 @@ export default function MobilePage() {
               onToothDate={changeToothDate}
               toast={toast}
             />
+            </div>
           ) : null}
 
           {/* AI 帮记 */}
           {isOpen('aiLayer') && aiOpen ? (
+            <div className="layer-host" style={layerStyle('aiLayer')}>
             <AiLayer
               aiKeySet={!!settings?.aiKeySet}
               initialText={aiText}
@@ -1665,11 +1691,12 @@ export default function MobilePage() {
               onFallback={aiFallback}
               toast={toast}
             />
+            </div>
           ) : null}
 
           {/* 里程碑详情 */}
           {isOpen('detailLayer') && currentMs ? (
-            <div className="layer layer--full" id="detailLayer" onClick={backdropClick}>
+            <div className="layer layer--full" id="detailLayer" style={layerStyle('detailLayer')} onClick={backdropClick}>
               <div className="layer__panel" role="dialog" aria-modal="true" aria-labelledby="detailTitle">
                 <div className="sheet-head" style={{ paddingTop: 6 }}>
                   <button type="button" className="icon-btn icon-btn--plain" aria-label="返回" onClick={() => closeLayer('detailLayer')}>
@@ -1740,11 +1767,14 @@ export default function MobilePage() {
 
           {/* 分享卡片（里程碑 / 记录共用） */}
           {isOpen('shareLayer') && shareCard ? (
-            <ShareLayer key={shareReq?.kind + ':' + shareReq?.id} card={shareCard} babyName={baby.name} onClose={() => closeLayer('shareLayer')} toast={toast} />
+            <div className="layer-host" style={layerStyle('shareLayer')}>
+              <ShareLayer key={shareReq?.kind + ':' + shareReq?.id} card={shareCard} babyName={baby.name} onClose={() => closeLayer('shareLayer')} toast={toast} />
+            </div>
           ) : null}
 
           {/* 记录详情（点击时间线条目打开；可编辑备注与照片、分享、删除） */}
           {isOpen('recordLayer') && detailRec ? (
+            <div className="layer-host" style={layerStyle('recordLayer')}>
             <RecordDetailLayer
               key={detailRec.id}
               rec={detailRec}
@@ -1762,10 +1792,12 @@ export default function MobilePage() {
               onShare={() => openShareForRec(detailRec)}
               toast={toast}
             />
+            </div>
           ) : null}
 
           {/* 宝宝档案（新增 / 编辑 / 删除） */}
           {isOpen('babyProfileLayer') ? (
+            <div className="layer-host" style={layerStyle('babyProfileLayer')}>
             <BabyProfile
               key={profileTarget === 'new' ? 'new' : profileTarget}
               mode="mobile"
@@ -1786,11 +1818,12 @@ export default function MobilePage() {
                 if (screen !== 'today') showScreen('today');
               }}
             />
+            </div>
           ) : null}
 
           {/* 宝宝切换 */}
           {isOpen('babySheet') ? (
-            <div className="layer" id="babySheet" onClick={backdropClick}>
+            <div className="layer" id="babySheet" style={layerStyle('babySheet')} onClick={backdropClick}>
               <div className="layer__panel" role="dialog" aria-modal="true" aria-labelledby="babySheetTitle">
                 <div className="sheet-handle" />
                 <div className="sheet-head">
@@ -1836,6 +1869,7 @@ export default function MobilePage() {
 
           {/* 导入导出 */}
           {isOpen('dataLayer') ? (
+            <div className="layer-host" style={layerStyle('dataLayer')}>
             <DataLayer
               babies={babiesList}
               activeBabyId={baby?.id}
@@ -1845,11 +1879,12 @@ export default function MobilePage() {
               }}
               toast={toast}
             />
+            </div>
           ) : null}
 
           {/* 里程碑：选择固定项目 */}
           {isOpen('msPickLayer') ? (
-            <div className="layer" id="msPickLayer" onClick={backdropClick}>
+            <div className="layer" id="msPickLayer" style={layerStyle('msPickLayer')} onClick={backdropClick}>
               <div className="layer__panel" role="dialog" aria-modal="true" aria-labelledby="msPickTitle">
                 <div className="sheet-handle" />
                 <div className="sheet-head">
@@ -1906,11 +1941,17 @@ export default function MobilePage() {
 
           {/* 里程碑：管理固定项目 */}
           {isOpen('msManageLayer') ? (
-            <MsManageLayer baby={baby} onClose={() => closeLayer('msManageLayer')} onAdd={addMsItem} onEdit={editMsItem} onDelete={deleteMsItem} toast={toast} />
+            <div className="layer-host" style={layerStyle('msManageLayer')}>
+              <MsManageLayer baby={baby} onClose={() => closeLayer('msManageLayer')} onAdd={addMsItem} onEdit={editMsItem} onDelete={deleteMsItem} toast={toast} />
+            </div>
           ) : null}
 
           {/* 审计日志（含日期 / 设备 / 操作 / 对象 / 来源筛选） */}
-          {isOpen('auditLayer') ? <AuditLayer audit={audit} onClose={() => closeLayer('auditLayer')} /> : null}
+          {isOpen('auditLayer') ? (
+            <div className="layer-host" style={layerStyle('auditLayer')}>
+              <AuditLayer audit={audit} onClose={() => closeLayer('auditLayer')} />
+            </div>
+          ) : null}
 
           <ToastRegion toasts={toasts} fixed={false} />
 

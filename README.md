@@ -145,7 +145,7 @@ docker compose up -d --build
 
 ```
 .
-├─ Dockerfile / docker-compose.yml / Caddyfile / .env.example / .dockerignore
+├─ Dockerfile / docker-compose.yml / Caddyfile / docker-compose.nas.yml / Caddyfile.nas / .env.example / .dockerignore
 ├─ next.config.mjs             Next 配置（standalone 输出、局域网 dev 放行、隐藏 Next 浮标）
 ├─ src/
 │  ├─ proxy.ts                 设备入口服务端重定向：访问 / 时按 UA 跳到 /desktop 或 /mobile（?to= 强制）
@@ -157,7 +157,8 @@ docker compose up -d --build
 │  │  ├─ desktop/              `/desktop` 桌面端工作台（page.tsx + desktop.css）
 │  │  ├─ mobile/               `/mobile` 手机端（page.tsx + mobile.css，真机全屏 / 桌面手机壳预览）
 │  │  └─ api/                  REST API（全部 Node runtime）：
-│  │     ├─ state              聚合读取（宝宝列表、当前宝宝详情、记录、审计、备份、设置）
+│  │     ├─ state              聚合读取（宝宝列表、当前宝宝详情、记录、备份、设置；不含审计）
+│  │     ├─ audit              审计日志按需读取（最近 500 条）
 │  │     ├─ babies / babies/[id] / babies/[id]/docs / babies/[id]/milestones   宝宝档案与关键图片、里程碑项目
 │  │     ├─ docs/[id]          档案图片改标题 / 删除（同时删图片文件）
 │  │     ├─ records / records/[id]           记录增删改（含照片清理）
@@ -213,6 +214,43 @@ docker compose up -d --build
 - **数据在哪？怎么带走？**：`data/app.db` + `data/media/` + `data/backups/`（Docker 为 `bg_data` 卷）。应用内「导出 zip」适合迁移到另一台机器；「备份」适合整库回滚。
 - **改了代码但浏览器还是旧界面**：`Ctrl+F5`；或 DevTools → Application → Service Workers 里 Unregister（本项目的 `/sw.js` 也会自动清理旧 SW）。
 - **原始原型文件**：`desktop.html` 等仍是设计初稿（里面的「【宝宝成长记】」占位、示例数据、模拟流程都保留原样），实际运行的是 Next.js 应用。
+
+## 性能与体积（2026-12-19 实测）
+
+在同机（Windows 11 + Chrome DevTools，本机回环）用生产版 standalone 服务测得：
+
+| 指标 | 优化前 | 优化后 | 变化 |
+| --- | --- | --- | --- |
+| 桌面端首屏 JS（压缩后传输） | 185 KB | 177 KB | −4% |
+| 桌面端首屏 JS（解压后） | 627 KB | 580 KB | −8% |
+| 桌面端 / 手机端首屏 JS（原始，不含 noModule polyfill） | 629 KB | 563 / 540 KB | −11% / −14% |
+| `/api/state` 首屏响应 | 10.8 KB（含 500 条审计） | 9.4 KB（不含审计） | 审计改为按需 `/api/audit` |
+| 应用层 Docker 镜像层（压缩） | 11.6 MB | 3.0 MB | **−74%** |
+| Docker 镜像总大小（压缩层合计） | 74.4 MB | 57.1 MB | **−23%**（NAS overlay2 未压缩显示 156 MB） |
+
+做了什么：
+- **按需加载**：桌面 / 手机的记录表单、详情、里程碑弹窗、宝宝档案、图表、AI 层、分享层、导入导出、审计、AI Key 输入等用 `next/dynamic` 拆成异步 chunk，只在打开对应界面时下载；手机端统计页在切到「统计」时才渲染。
+- **审计日志按需**：`/api/state` 不再携带最近 500 条审计；新增 `/api/audit`，桌面进入审计页 / 手机点开审计层才请求。新增索引 `idx_audit_time`、`idx_records_baby_date_time`。
+- **Docker 运行层瘦身**：运行阶段不再基于 `node:24-alpine` 整包，改为 `alpine:3.25` + 仅拷贝 `node` 可执行文件 + `libstdc++ / tzdata / ca-certificates`；构建阶段删除 standalone 里本应用不用的 `sharp / @img / semver / detect-libc` 与 `capsize-font-metrics.json`。
+- **为什么总镜像不能减半**：Node 24 单个可执行文件压缩后约 49 MB，已占新镜像 57 MB 的 86%；50 MB 以下需要更换运行时，不再是 Node/Next。首屏耗时同理：生产版本机 FCP 约 50–80 ms、load 约 60–90 ms，已接近浏览器解析 React/Next 运行时（约 420 KB 压缩后）的下限，**「提速 50 倍」在保持 Next.js + React 与功能不变的前提下做不到**；能压缩的是应用自身代码与部署体积（见上表）。若后续愿意换技术栈（例如预编译静态前端 + 轻量 API）可再评估。
+
+### NAS 部署（selfhosted 127.0.0.1）
+
+仓库根目录附带 `docker-compose.nas.yml` 与 `Caddyfile.nas`：应用 HTTP 直连 `3001`，Caddy 自签 HTTPS `3444`；数据挂载 `./data`，容器以 NAS 用户 `uid 1000` 运行。镜像在开发机构建后导入：
+
+```bash
+docker build -t baby-growth-diary:latest .
+docker save baby-growth-diary:latest | gzip | ssh nas "gunzip | docker load"
+ssh nas 'mkdir -p deploy/baby-growth-diary/{data,caddy-data,caddy-config}'
+scp docker-compose.nas.yml nas:deploy/baby-growth-diary/docker-compose.yml
+scp Caddyfile.nas nas:deploy/baby-growth-diary/Caddyfile.nas
+ssh nas 'cd deploy/baby-growth-diary && docker compose up -d'
+```
+
+- 访问：`http://127.0.0.1:3001`（HTTP）或 `https://127.0.0.1:3444`（自签证书，手机首次需信任 Caddy 根证书）。
+- 迁移旧数据：开发机 `VACUUM INTO` 导出 `app.db` 快照，连同 `data/media/` 一起 `scp` 到 NAS 的 `data/` 即可。
+- 内存实测（selfhosted，Linux 6.18 / Debian 12 容器，载入现有数据并访问桌面端 / 手机端 / API 后）：应用容器 Docker stats 约 **43–48 MiB**（cgroup 当前 47–52 MB，峰值 75.6 MB；进程 VmRSS 约 100–104 MiB，VmHWM 116 MB，11 线程）；Caddy 容器约 31 MiB；两者合计约 74–80 MiB，占 NAS 7.5 GiB 内存约 1%。
+- Caddy 自签根证书导出：`docker exec baby-growth-diary-caddy cat /data/caddy/pki/authorities/local/root.crt`（本机已存一份到 `caddy-root.crt`，手机/电脑信任后 HTTPS 链接不再告警）。
 
 ## 设计口径（继承 DESIGN.md，已按本轮需求调整）
 

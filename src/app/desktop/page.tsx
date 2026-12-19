@@ -6,17 +6,27 @@ import { Art, Icon, Mascot } from '@/components/Icon';
 import { ThemeSeg } from '@/components/ThemeSeg';
 import { ToastRegion, useToasts } from '@/components/Toasts';
 import { Dialog } from '@/components/Dialog';
-import { DesktopBarChart, DesktopLineChart, SleepRhythmChart } from '@/components/Charts';
-import { RecordDialog, type DesktopBaby, type RecDlgRequest, type RecSaveData } from '@/components/desktop/RecordDialog';
-import { RecordDetailDialog } from '@/components/desktop/RecordDetailDialog';
-import { MsDetailDialog, MsManageDialog, MsPickDialog, MsRecordDialog } from '@/components/desktop/MilestoneDialogs';
-import { AiKeyField } from '@/components/AiKeyField';
-import { BabyProfile } from '@/components/BabyProfile';
-import { VaccineBrief } from '@/components/VaccineBrief';
+import dynamic from 'next/dynamic';
+import type { DesktopBaby, RecDlgRequest, RecSaveData } from '@/components/desktop/RecordDialog';
+import type { ShareCardInfo } from '@/components/desktop/ShareCardDialog';
 import { DatePickButton } from '@/components/DatePickButton';
 import { PillSelect } from '@/components/PillSelect';
 import { WidgetTools } from '@/components/WidgetTools';
-import { ShareCardDialog, type ShareCardInfo } from '@/components/desktop/ShareCardDialog';
+
+/* 按需加载：弹窗、图表、档案页、分享窗口体积较大，只在真正打开对应界面时才下载对应 chunk，减小首屏 JS */
+const DesktopLineChart = dynamic(() => import('@/components/Charts').then((m) => m.DesktopLineChart), { ssr: false });
+const DesktopBarChart = dynamic(() => import('@/components/Charts').then((m) => m.DesktopBarChart), { ssr: false });
+const SleepRhythmChart = dynamic(() => import('@/components/Charts').then((m) => m.SleepRhythmChart), { ssr: false });
+const RecordDialog = dynamic(() => import('@/components/desktop/RecordDialog').then((m) => m.RecordDialog), { ssr: false });
+const RecordDetailDialog = dynamic(() => import('@/components/desktop/RecordDetailDialog').then((m) => m.RecordDetailDialog), { ssr: false });
+const MsDetailDialog = dynamic(() => import('@/components/desktop/MilestoneDialogs').then((m) => m.MsDetailDialog), { ssr: false });
+const MsManageDialog = dynamic(() => import('@/components/desktop/MilestoneDialogs').then((m) => m.MsManageDialog), { ssr: false });
+const MsPickDialog = dynamic(() => import('@/components/desktop/MilestoneDialogs').then((m) => m.MsPickDialog), { ssr: false });
+const MsRecordDialog = dynamic(() => import('@/components/desktop/MilestoneDialogs').then((m) => m.MsRecordDialog), { ssr: false });
+const ShareCardDialog = dynamic(() => import('@/components/desktop/ShareCardDialog').then((m) => m.ShareCardDialog), { ssr: false });
+const AiKeyField = dynamic(() => import('@/components/AiKeyField').then((m) => m.AiKeyField), { ssr: false });
+const BabyProfile = dynamic(() => import('@/components/BabyProfile').then((m) => m.BabyProfile), { ssr: false });
+const VaccineBrief = dynamic(() => import('@/components/VaccineBrief').then((m) => m.VaccineBrief), { ssr: false });
 import { useTheme } from '@/components/ThemeProvider';
 import { api, apiDelete, apiGet, apiPatch, apiPost, downloadBlob, errMsg, fileNameFromDisposition } from '@/lib/client-api';
 import { chartRange, computeBabyStats } from '@/lib/stats-client';
@@ -34,6 +44,7 @@ import {
   filterAudit,
   sortVaccines,
   weekdayCN,
+  type AuditEntry,
   type AuditFilters,
   type MilestoneItem,
   type Rec,
@@ -145,7 +156,6 @@ export default function DesktopPage() {
   const babiesList = state?.babies || [];
   const babyDetail = state?.baby || null;
   const records = useMemo(() => state?.records || [], [state]);
-  const audit = useMemo(() => state?.audit || [], [state]);
   const backups = useMemo(() => state?.backups || [], [state]);
   const settings: ApiSettings | null = state?.settings || null;
   const today = state?.today || TODAY;
@@ -231,6 +241,8 @@ export default function DesktopPage() {
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const [vacDlg, setVacDlg] = useState<{ key: number; item: VaccineItem | null } | null>(null);
   const [shareDlg, setShareDlg] = useState<{ kind: 'milestone' | 'record'; id: string } | null>(null);
+  /* 审计日志按需加载：进入审计页时才请求 /api/audit */
+  const [audit, setAudit] = useState<AuditEntry[]>([]);
   const statOrder = useWidgetOrder<StatWidgetId>('bg_stats_order_desktop_v1', STAT_WIDGET_DEFAULT);
 
   const dialogSeq = useRef(0);
@@ -248,6 +260,19 @@ export default function DesktopPage() {
 
   const typeMeta = (t: string) => TYPES[t as RecType] || TYPES.note;
   const typeLabel = (t: string) => typeMeta(t).label;
+
+  /* ---------- 审计日志（按需） ---------- */
+  const loadAudit = useCallback(async () => {
+    try {
+      const r = await apiGet<{ audit: AuditEntry[] }>('/api/audit');
+      setAudit(Array.isArray(r.audit) ? r.audit : []);
+    } catch {
+      /* 忽略：下次进入审计页会重试 */
+    }
+  }, []);
+  useEffect(() => {
+    if (page === 'audit') void loadAudit();
+  }, [page, loadAudit]);
 
   /* ---------- 导航 ---------- */
   const goPage = (p: PageKey) => {

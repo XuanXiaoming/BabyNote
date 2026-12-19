@@ -1,4 +1,4 @@
-import type { AuditEntry, MilestoneItem, Rec, ToothRecord, VaccineItem } from './data';
+import type { MilestoneItem, Rec, ToothRecord, VaccineItem } from './data';
 
 export interface ApiBabyProfile {
   id: string;
@@ -59,7 +59,6 @@ export interface ApiState {
   babies: ApiBabyProfile[];
   baby: ApiBabyDetail | null;
   records: Rec[];
-  audit: AuditEntry[];
   backups: ApiBackup[];
   settings: ApiSettings;
 }

@@ -315,7 +315,8 @@
 .ai-fab:active { transform: translate(2px, 3px); box-shadow: none; animation: none; }
 
 /* 弹层 */
-.layer { position: absolute; inset: 0; z-index: 45; display: flex; flex-direction: column; justify-content: flex-end; background: rgba(22, 18, 12, .42); animation: fadeIn var(--dur-fast) ease-out; }
+.layer { position: absolute; inset: 0; z-index: var(--layer-z, 45); display: flex; flex-direction: column; justify-content: flex-end; background: rgba(22, 18, 12, .42); animation: fadeIn var(--dur-fast) ease-out; }
+.layer-host { display: contents; }
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
 .layer__panel { background: var(--paper); background-image: var(--paper-noise); background-size: 180px 180px; border-top: 2px solid var(--line); border-radius: 26px 28px 0 0; padding: 8px 0 calc(14px + var(--phone-safe-bottom)); max-height: 90%; overflow-y: auto; animation: sheetIn 380ms var(--ease-spring); box-shadow: 0 -8px 24px rgba(20,16,10,.18); will-change: transform, opacity; }
 @keyframes sheetIn { from { transform: translate3d(0, 36px, 0) scale(.985); opacity: 0; } to { transform: none; opacity: 1; } }
@@ -649,3 +650,21 @@
   .tl-item, .screen, .layer--full .layer__panel, #statsBody > [data-stat-widget], .ai-top { animation: none !important; }
   .ai-top { transition: opacity 120ms linear, visibility 0s linear 120ms; }
 }
+
+
+/* ============================================================
+   宝宝档案（手机层）：容器内排布修复 —— 窄屏不再三列硬挤，杜绝横向滚动条
+   ============================================================ */
+.form-scroll { overflow-x: hidden; scrollbar-width: none; -ms-overflow-style: none; }
+.form-scroll::-webkit-scrollbar { width: 0; height: 0; display: none; }
+.profile-body { min-width: 0; }
+.profile-body--mobile .profile-card { min-width: 0; }
+.profile-body--mobile .profile-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 10px; }
+.profile-body--mobile .profile-cols > .field { min-width: 0; }
+.profile-body--mobile .profile-cols > .field:nth-child(3) { grid-column: 1 / -1; }
+.profile-body--mobile .profile-cols .input, .profile-body--mobile .profile-cols .select { width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; }
+.profile-body--mobile .profile-cols input[type="date"] { min-width: 0; max-width: 100%; -webkit-appearance: none; appearance: none; display: block; min-height: 46px; text-align: left; }
+.profile-body--mobile .profile-doc-add .input { flex: 1 1 140px; min-width: 0; }
+.profile-body--mobile .profile-avatar-row { gap: 12px; }
+.profile-body--mobile .profile-avatar { width: 96px; height: 96px; }
+.profile-body--mobile .profile-avatar-actions { flex-basis: 160px; }

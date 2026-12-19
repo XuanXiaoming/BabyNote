@@ -177,9 +177,8 @@ export function buildState(babyId?: string | null, deviceId = '') {
     };
     records = all('SELECT * FROM records WHERE baby_id = ? ORDER BY date ASC, time ASC, rowid ASC', [current.id]).map(mapRecord);
   }
-  const audit = all('SELECT * FROM audit_logs ORDER BY time DESC, rowid DESC LIMIT 500').map(mapAuditRow);
   const backups = listBackupFiles();
-  return { today, nowTime: '', babies, baby: babyDetail, records, audit, backups, settings: getSettingsPublic(deviceId) };
+  return { today, nowTime: '', babies, baby: babyDetail, records, backups, settings: getSettingsPublic(deviceId) };
 }
 
 /** 审计日志中某个对象是否引用存在（供路由复用） */

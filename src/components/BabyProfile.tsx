@@ -434,7 +434,7 @@ export function BabyProfile({ mode, baby, today, onBack, onSaved, onDeleted, toa
 
   if (mode === 'mobile') {
     const body: ReactNode = (
-      <div className="form-body profile-body">
+      <div className="form-body profile-body profile-body--mobile">
         {basicCard}
         {docsCard}
         {dangerCard}

@@ -14,6 +14,8 @@ const nextConfig = {
   reactStrictMode: true,
   // 供 Docker 部署：产出 .next/standalone 独立服务
   output: 'standalone',
+  // 关闭响应头 X-Powered-By，减少指纹暴露
+  poweredByHeader: false,
   // 关闭 Next 16.5 在开发时自动写入的 AGENTS.md（原型目录保持干净）
   agentRules: false,
   // 关闭开发模式左下角的 Next 浮标，避免真机上挡住底部 Tab
