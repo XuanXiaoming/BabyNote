@@ -190,7 +190,6 @@ docker compose up -d --build
 ```
 BabyNote/
 ├─ Dockerfile / docker-compose.yml / Caddyfile / .env.example / .dockerignore
-├─ docker-compose.nas.yml / Caddyfile.nas     自托管 NAS 部署（独立端口，自签 HTTPS）
 ├─ next.config.mjs             Next 配置（standalone 输出、poweredByHeader=false、局域网 dev 放行）
 ├─ docs/screenshots/           README 界面截图（桌面 / 手机 × 时间线 / 统计 / 分享卡片）
 ├─ public/sw.js                清理旧 Service Worker 与缓存的脚本
