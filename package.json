@@ -2,7 +2,7 @@
   "name": "baby-growth-diary",
   "version": "1.0.0",
   "private": true,
-  "description": "宝宝成长记 —— 家庭 NAS 宝宝成长记录应用（Next.js + SQLite + Docker），源自 Open Design 手绘童真设计系统原型",
+  "description": "宝宝成长记 —— 家庭自托管宝宝成长记录应用（Next.js + SQLite + Docker），手绘童真风格",
   "scripts": {
     "dev": "next dev",
     "dev:lan": "next dev -H 0.0.0.0",

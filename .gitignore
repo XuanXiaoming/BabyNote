@@ -1,11 +1,28 @@
+# 依赖与构建产物
 node_modules/
 .next/
 out/
 next-env.d.ts
 *.tsbuildinfo
-.DS_Store
+.next-build/
 
-# 运行时数据（SQLite、媒体、备份）与本地环境
+# 运行时数据（SQLite 数据库、上传的图片、备份）与本地环境变量
 data/
 .env
 .env.local
+.env.*.local
+
+# 本机 / NAS 私有部署配置（含内网地址，仅本地保留，不入库）
+Caddyfile.nas
+docker-compose.nas.yml
+
+# Open Design / 编辑器 / 系统缓存
+.file-versions/
+.od-frames/
+.od-skills/
+.claude/
+.vscode/
+.idea/
+*.log
+.DS_Store
+Thumbs.db
