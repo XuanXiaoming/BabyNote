@@ -637,12 +637,11 @@ export function ShareLayer({
   toast: (msg: string, kind?: ToastKind) => void;
 }) {
   const [ratio, setRatio] = useState<'3:4' | '1:1'>('3:4');
-  const [noPhoto, setNoPhoto] = useState(false);
   const [saving, setSaving] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
 
   const hasMedia = !!(card.photo || card.art);
-  const showPhoto = hasMedia && !noPhoto;
+  const showPhoto = hasMedia;
 
   const save = async () => {
     if (!cardRef.current || saving) return;
@@ -676,9 +675,6 @@ export function ShareLayer({
               </button>
               <button type="button" className="chip chip--touch" id="ratio11" aria-pressed={ratio === '1:1'} onClick={() => setRatio('1:1')}>
                 1:1 方版
-              </button>
-              <button type="button" className="chip chip--touch" id="shareNoPhoto" aria-pressed={noPhoto} onClick={() => setNoPhoto((v) => !v)}>
-                预览无照片
               </button>
             </div>
             <div
@@ -722,11 +718,7 @@ export function ShareLayer({
                 </div>
               </div>
               <div className="card-sub" style={{ textAlign: 'center' }}>
-                {showPhoto
-                  ? '照片在上，标题和文字在下；点“保存图片卡片”会生成 1080px 宽的 PNG 下载。'
-                  : hasMedia
-                    ? '当前为无照片样式，直接显示“去拍一张”提示。'
-                    : '这条记录还没有照片，卡片显示“去拍一张”占位。'}
+                {showPhoto ? '照片在上，标题和文字在下；点“保存图片卡片”会生成 1080px 宽的 PNG 下载。' : '这条记录还没有照片，卡片显示“去拍一张”占位。'}
               </div>
             </div>
             <p className="card-sub" style={{ textAlign: 'center' }}>

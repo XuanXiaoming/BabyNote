@@ -147,13 +147,12 @@ export function selectTimeline(records: Rec[], filter: TimelineFilter, order: 'd
   return sortByDateTime(out, order, today);
 }
 
-/** 手机端：默认全部数据，只做时间与分类查询（query 匹配时间 / 分类关键词），同样按日期时间排序 */
-export function selectTimelineMobile(records: Rec[], query: string, type: '' | RecType, order: 'desc' | 'asc', today: string): Rec[] {
-  const tokens = tokenizeQuery(query);
+/** 手机端：默认全部数据，只做日期与分类查询（date 为空表示全部日期），同样按日期时间排序 */
+export function selectTimelineMobile(records: Rec[], date: string, type: '' | RecType, order: 'desc' | 'asc', today: string): Rec[] {
   const out: Rec[] = [];
   for (const r of records) {
+    if (date && (r.date || today) !== date) continue;
     if (type && r.type !== type) continue;
-    if (!matchRecordTimeType(r, tokens)) continue;
     out.push(r);
   }
   return sortByDateTime(out, order, today);

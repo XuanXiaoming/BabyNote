@@ -10,6 +10,9 @@ import { THEME_ICON, THEME_LABEL } from '@/components/ThemeSeg';
 import { AiKeyField } from '@/components/AiKeyField';
 import { BabyProfile } from '@/components/BabyProfile';
 import { VaccineBrief } from '@/components/VaccineBrief';
+import { DatePickButton } from '@/components/DatePickButton';
+import { PillSelect } from '@/components/PillSelect';
+import { WidgetTools } from '@/components/WidgetTools';
 import { FormLayer, type FormRequest, type MobileSaveRec } from '@/components/mobile/FormLayer';
 import { AiLayer, type AiDraft } from '@/components/mobile/AiLayer';
 import { AuditLayer, DataLayer, MsManageLayer, RecordDetailLayer, ShareLayer, type ShareCardData } from '@/components/mobile/Layers';
@@ -20,6 +23,7 @@ import type { ApiSettings, ApiState } from '@/lib/api-types';
 import { TODAY, TYPES, TYPE_KEYS, addMonths, dateCN, sortVaccines, vaccineMonthLabel, weekdayCN, type Rec, type RecType, type ToastKind, type VaccineItem } from '@/lib/data';
 import { dateLabelYMD, groupByDate, selectTimelineMobile } from '@/lib/timeline';
 import { useIncrementalLimit } from '@/lib/useIncrementalLimit';
+import { useWidgetOrder } from '@/lib/useWidgetOrder';
 
 type Screen = 'today' | 'milestones' | 'vaccines' | 'stats' | 'settings';
 
@@ -32,6 +36,18 @@ const TABS_RIGHT: { key: Screen; icon: string; label: string }[] = [
   { key: 'vaccines', icon: 'vaccine', label: '疫苗' },
   { key: 'stats', icon: 'stats', label: '统计' },
 ];
+
+type StatWidgetId = 'vaccine' | 'height' | 'weight' | 'sleep' | 'feed' | 'diaper' | 'milestone';
+const STAT_WIDGETS: { id: StatWidgetId; name: string }[] = [
+  { id: 'vaccine', name: '疫苗接种情况' },
+  { id: 'height', name: '身高曲线' },
+  { id: 'weight', name: '体重曲线' },
+  { id: 'sleep', name: '睡眠作息时间轴' },
+  { id: 'feed', name: '喂养次数' },
+  { id: 'diaper', name: '排便次数' },
+  { id: 'milestone', name: '里程碑时间线' },
+];
+const STAT_WIDGET_DEFAULT = STAT_WIDGETS.map((w) => w.id);
 
 function emptyBaby(today: string): MobileBaby {
   return {
@@ -131,11 +147,14 @@ export default function MobilePage() {
     }
   }, [settings]);
 
-  /* 记录页：默认显示全部数据；查找工具只做时间与分类查询；排序默认时间倒序 */
-  const [tlQuery, setTlQuery] = useState('');
+  /* 记录页：默认显示全部数据；查找工具做日期与分类查询；排序默认时间倒序 */
+  const [tlDate, setTlDate] = useState('');
   const [tlType, setTlType] = useState<'' | RecType>('');
   const [sortOrder, setSortOrder] = useState<'desc' | 'asc'>('desc');
   const [vacBusyId, setVacBusyId] = useState<string | null>(null);
+  /* 时间线向下滚动后显示「回到顶部」悬浮按钮 */
+  const [showTop, setShowTop] = useState(false);
+  const statOrder = useWidgetOrder<StatWidgetId>('bg_stats_order_mobile_v1', STAT_WIDGET_DEFAULT);
 
   const [backupRunning, setBackupRunning] = useState(false);
   const [statsRefreshing, setStatsRefreshing] = useState(false);
@@ -166,8 +185,8 @@ export default function MobilePage() {
   const dialogSeq = useRef(0);
   const contentRef = useRef<HTMLElement>(null);
   const deviceInputRef = useRef<HTMLInputElement>(null);
-  const tlList = useMemo(() => selectTimelineMobile(records, tlQuery, tlType, sortOrder, today), [records, tlQuery, tlType, sortOrder, today]);
-  const tlKey = (babyDetail?.id || '') + '|' + tlType + '|' + sortOrder + '|' + tlQuery.trim();
+  const tlList = useMemo(() => selectTimelineMobile(records, tlDate, tlType, sortOrder, today), [records, tlDate, tlType, sortOrder, today]);
+  const tlKey = (babyDetail?.id || '') + '|' + tlDate + '|' + tlType + '|' + sortOrder;
   const tlInc = useIncrementalLimit(tlKey, tlList.length, 30, contentRef, screen === 'today' && hasBaby);
 
   useEffect(() => {
@@ -536,7 +555,7 @@ export default function MobilePage() {
 
   const renderTimeline = () => {
     if (!tlList.length) {
-      const filtered = !!(tlQuery.trim() || tlType);
+      const filtered = !!(tlDate || tlType);
       return (
         <div className="empty">
           <span style={{ width: 170 }} aria-hidden="true">
@@ -544,7 +563,7 @@ export default function MobilePage() {
           </span>
           <span className="empty__title">{records.length ? '没有符合条件的记录' : '还没有记录'}</span>
           <span style={{ fontSize: '13.5' }}>
-            {records.length ? '换个时间或分类试试；清空查找条件即可恢复全部记录。' : '点底部“+”记一笔吧。'}
+            {records.length ? '换个日期或分类试试；清空查找条件即可恢复全部记录。' : '点底部“+”记一笔吧。'}
           </span>
           {filtered ? (
             <button
@@ -552,7 +571,7 @@ export default function MobilePage() {
               className="btn btn--sm"
               id="tlClear"
               onClick={() => {
-                setTlQuery('');
+                setTlDate('');
                 setTlType('');
               }}
             >
@@ -839,7 +858,7 @@ export default function MobilePage() {
     );
   };
 
-  /* ---------- 渲染：统计（全部来自真实记录） ---------- */
+  /* ---------- 渲染：统计（全部来自真实记录；小组件可用 ↑ ↓ 人工排序，顺序存本机） ---------- */
   const renderStatsBody = (): ReactNode => {
     if (statsRefreshing) {
       return (
@@ -873,121 +892,134 @@ export default function MobilePage() {
         <span>{text}</span>
       </div>
     );
-    return (
-      <>
-        <div className="card chart-card" id="statsVaccine">
-          <div className="chart-head">
-            <span className="chart-title">疫苗接种情况</span>
-            <button type="button" className="sec-head__more" onClick={() => showScreen('vaccines')}>
-              全部疫苗 <Icon name="chevron-right" size="14px" />
-            </button>
+    const order = statOrder.order;
+    const total = order.length;
+    const head = (id: StatWidgetId, title: ReactNode, note: ReactNode, extra?: ReactNode) => (
+      <div className="chart-head">
+        <span className="chart-title">{title}</span>
+        <span className="chart-head__right">
+          {note != null ? <span className="chart-note">{note}</span> : null}
+          {extra}
+          <WidgetTools compact index={order.indexOf(id)} total={total} name={STAT_WIDGETS.find((w) => w.id === id)?.name || ''} onMove={(d) => statOrder.move(id, d)} />
+        </span>
+      </div>
+    );
+    const renderWidget = (id: StatWidgetId, idx: number): ReactNode => {
+      const attrs = { 'data-stat-widget': id, style: { '--i': idx } as CSSProperties };
+      if (id === 'vaccine') {
+        return (
+          <div key={id} className="card chart-card" id="statsVaccine" {...attrs}>
+            {head(
+              'vaccine',
+              '疫苗接种情况',
+              null,
+              <button type="button" className="sec-head__more" onClick={() => showScreen('vaccines')}>
+                全部疫苗 <Icon name="chevron-right" size="14px" />
+              </button>,
+            )}
+            <VaccineBrief vaccines={baby.vaccines} birthDate={baby.birthDate} today={today} variant="mobile" />
+            <div className="card-sub">只显示三条：上次接种的疫苗，以及即将接种的两支疫苗和计划接种时间 · 到「疫苗」页可勾选完成</div>
           </div>
-          <VaccineBrief vaccines={baby.vaccines} birthDate={baby.birthDate} today={today} variant="mobile" />
-          <div className="card-sub">只显示三条：上次接种的疫苗，以及即将接种的两支疫苗和计划接种时间 · 到「疫苗」页可勾选完成</div>
-        </div>
-        <div className="card chart-card">
-          <div className="chart-head">
-            <span className="chart-title">身高曲线</span>
-            <span className="chart-note">{stats.height.length ? stats.height.length + ' 条记录' : '暂无记录'}</span>
-          </div>
-          <div className="legend">
-            <span>
-              <i style={{ background: 'var(--blue)' }} />
-              身高 cm
-            </span>
-          </div>
-          {stats.height.length ? (
-            <MobileLineChart series={[{ name: '身高曲线', color: 'var(--blue)', axis: 'left', min: hRange.min, max: hRange.max, points: stats.height }]} />
-          ) : (
-            emptyBlock('还没有身高记录 · 在“+ → 身高体重”里记一次')
-          )}
-          {stats.height.length ? (
-            <div className="card-sub">
-              最新身高 {stats.height[stats.height.length - 1].v} cm
-              {stats.height.length > 1 ? ' · 首末相差 ' + (stats.height[stats.height.length - 1].v - stats.height[0].v).toFixed(1) + ' cm' : ''}
-            </div>
-          ) : null}
-        </div>
-        <div className="card chart-card">
-          <div className="chart-head">
-            <span className="chart-title">体重曲线</span>
-            <span className="chart-note">{stats.weight.length ? stats.weight.length + ' 条记录' : '暂无记录'}</span>
-          </div>
-          <div className="legend">
-            <span>
-              <i style={{ background: 'var(--mint)' }} />
-              体重 kg
-            </span>
-          </div>
-          {stats.weight.length ? (
-            <MobileLineChart series={[{ name: '体重曲线', color: 'var(--mint)', axis: 'left', min: wRange.min, max: wRange.max, points: stats.weight }]} />
-          ) : (
-            emptyBlock('还没有体重记录 · 在“+ → 身高体重”里记一次')
-          )}
-          {stats.weight.length ? (
-            <div className="card-sub">
-              最新体重 {stats.weight[stats.weight.length - 1].v} kg
-              {stats.weight.length > 1 ? ' · 首末相差 ' + (stats.weight[stats.weight.length - 1].v - stats.weight[0].v).toFixed(1) + ' kg' : ''}
-            </div>
-          ) : null}
-        </div>
-        <div className="card chart-card">
-          <div className="chart-head">
-            <span className="chart-title">睡眠作息时间轴</span>
-            <span className="chart-note">最近 7 天</span>
-          </div>
-          <div className="legend">
-            <span>
-              <i style={{ background: 'var(--blue)' }} />
-              夜间睡眠
-            </span>
-            <span>
-              <i style={{ background: 'var(--yellow)' }} />
-              小睡
-            </span>
-            <span>
-              <i style={{ background: 'var(--coral)' }} />
-              右侧：起夜次数
-            </span>
-          </div>
-          {stats.sleepDays.length ? (
-            <>
-              <SleepRhythmChart days={stats.sleepDays} compact />
-              <div className="card-sub">
-                横轴 12:00 → 次日 12:00 · 平均 {stats.avgSleep.hours} 小时 / 天 · 平均起夜 {stats.avgSleep.wakes} 次
-              </div>
-            </>
-          ) : (
-            emptyBlock('最近 7 天还没有睡眠记录 · 在“+ → 睡眠”里记一次')
-          )}
-        </div>
-        <div className="grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-          <div className="card chart-card">
-            <div className="chart-head">
-              <span className="chart-title" style={{ fontSize: 16 }}>
-                喂养次数
+        );
+      }
+      if (id === 'height') {
+        return (
+          <div key={id} className="card chart-card" {...attrs}>
+            {head('height', '身高曲线', stats.height.length ? stats.height.length + ' 条记录' : '暂无记录')}
+            <div className="legend">
+              <span>
+                <i style={{ background: 'var(--blue)' }} />
+                身高 cm
               </span>
-              <span className="chart-note">共 {totalFeeds} 次</span>
             </div>
+            {stats.height.length ? (
+              <MobileLineChart series={[{ name: '身高曲线', color: 'var(--blue)', axis: 'left', min: hRange.min, max: hRange.max, points: stats.height }]} />
+            ) : (
+              emptyBlock('还没有身高记录 · 在“+ → 身高体重”里记一次')
+            )}
+            {stats.height.length ? (
+              <div className="card-sub">
+                最新身高 {stats.height[stats.height.length - 1].v} cm
+                {stats.height.length > 1 ? ' · 首末相差 ' + (stats.height[stats.height.length - 1].v - stats.height[0].v).toFixed(1) + ' cm' : ''}
+              </div>
+            ) : null}
+          </div>
+        );
+      }
+      if (id === 'weight') {
+        return (
+          <div key={id} className="card chart-card" {...attrs}>
+            {head('weight', '体重曲线', stats.weight.length ? stats.weight.length + ' 条记录' : '暂无记录')}
+            <div className="legend">
+              <span>
+                <i style={{ background: 'var(--mint)' }} />
+                体重 kg
+              </span>
+            </div>
+            {stats.weight.length ? (
+              <MobileLineChart series={[{ name: '体重曲线', color: 'var(--mint)', axis: 'left', min: wRange.min, max: wRange.max, points: stats.weight }]} />
+            ) : (
+              emptyBlock('还没有体重记录 · 在“+ → 身高体重”里记一次')
+            )}
+            {stats.weight.length ? (
+              <div className="card-sub">
+                最新体重 {stats.weight[stats.weight.length - 1].v} kg
+                {stats.weight.length > 1 ? ' · 首末相差 ' + (stats.weight[stats.weight.length - 1].v - stats.weight[0].v).toFixed(1) + ' kg' : ''}
+              </div>
+            ) : null}
+          </div>
+        );
+      }
+      if (id === 'sleep') {
+        return (
+          <div key={id} className="card chart-card" {...attrs}>
+            {head('sleep', '睡眠作息时间轴', '最近 7 天')}
+            <div className="legend">
+              <span>
+                <i style={{ background: 'var(--blue)' }} />
+                夜间睡眠
+              </span>
+              <span>
+                <i style={{ background: 'var(--yellow)' }} />
+                小睡
+              </span>
+              <span>
+                <i style={{ background: 'var(--coral)' }} />
+                右侧：起夜次数
+              </span>
+            </div>
+            {stats.sleepDays.length ? (
+              <>
+                <SleepRhythmChart days={stats.sleepDays} compact />
+                <div className="card-sub">横轴 12:00 → 次日 12:00 · 平均 {stats.avgSleep.hours} 小时 / 天 · 平均起夜 {stats.avgSleep.wakes} 次</div>
+              </>
+            ) : (
+              emptyBlock('最近 7 天还没有睡眠记录 · 在“+ → 睡眠”里记一次')
+            )}
+          </div>
+        );
+      }
+      if (id === 'feed') {
+        return (
+          <div key={id} className="card chart-card" {...attrs}>
+            {head('feed', '喂养次数', '共 ' + totalFeeds + ' 次')}
             <MobileBarChart labels={labels} values={stats.feedCounts} color="var(--blue)" />
             <div className="card-sub">{totalFeeds ? '最近 7 天' : '最近 7 天还没有记录'}</div>
           </div>
-          <div className="card chart-card">
-            <div className="chart-head">
-              <span className="chart-title" style={{ fontSize: 16 }}>
-                排便次数
-              </span>
-              <span className="chart-note">共 {totalDiapers} 次</span>
-            </div>
+        );
+      }
+      if (id === 'diaper') {
+        return (
+          <div key={id} className="card chart-card" {...attrs}>
+            {head('diaper', '排便次数', '共 ' + totalDiapers + ' 次')}
             <MobileBarChart labels={labels} values={stats.diaperCounts} color="var(--yellow)" />
             <div className="card-sub">{totalDiapers ? '最近 7 天' : '最近 7 天还没有记录'}</div>
           </div>
-        </div>
-        <div className="card chart-card">
-          <div className="chart-head">
-            <span className="chart-title">里程碑时间线</span>
-            <span className="chart-note">最近 5 个</span>
-          </div>
+        );
+      }
+      return (
+        <div key={id} className="card chart-card" {...attrs}>
+          {head('milestone', '里程碑时间线', '最近 5 个')}
           {recentMs.length ? (
             <div className="ms-mini">
               {recentMs.map((m) => (
@@ -1004,8 +1036,9 @@ export default function MobilePage() {
             <p className="card-sub">还没有已记录的里程碑。</p>
           )}
         </div>
-      </>
-    );
+      );
+    };
+    return <>{order.map((id, idx) => renderWidget(id, idx))}</>;
   };
 
   /* ---------- 渲染：设置 ---------- */
@@ -1100,7 +1133,18 @@ export default function MobilePage() {
         <span className="hardware-button power" aria-hidden="true" />
 
         <section className="phone-screen" data-phone-screen>
-          <main className="phone-content" data-phone-content ref={contentRef}>
+          <main
+            className="phone-content"
+            data-phone-content
+            ref={contentRef}
+            onScroll={(e) => {
+              const st = e.currentTarget.scrollTop;
+              setShowTop((prev) => {
+                const next = st > 360;
+                return next === prev ? prev : next;
+              });
+            }}
+          >
             <div className="m-app">
               {/* ================= 记录 ================= */}
               <section className="screen" id="screen-today" aria-label="记录" hidden={screen !== 'today'}>
@@ -1169,39 +1213,37 @@ export default function MobilePage() {
                       </div>
                     </div>
 
-                    <div className="m-filter" role="search" aria-label="查找记录（时间与分类）">
-                      <div className="m-filter__search">
-                        <Icon name="search" size="18px" />
-                        <input
-                          className="input"
-                          id="tlSearch"
-                          type="search"
-                          placeholder="按时间查找，如 08:30"
-                          value={tlQuery}
-                          onChange={(e) => setTlQuery(e.target.value)}
-                          aria-label="按时间查找记录"
-                        />
-                      </div>
-                      <select
-                        className={'select m-filter__cat' + (tlType ? ' is-on' : '')}
+                    <div className="m-filter" role="search" aria-label="查找记录（日期与分类）">
+                      <DatePickButton
+                        value={tlDate}
+                        onChange={setTlDate}
+                        placeholder="全部日期"
+                        ariaLabel="按日期查找记录"
+                        id="tlDate"
+                        className="m-filter__date"
+                        showIcon={false}
+                        title="按日期查找：点击任意位置选择日期"
+                      />
+                      {tlDate ? (
+                        <button type="button" className="icon-btn icon-btn--plain m-filter__clear" id="tlDateClear" aria-label="清除日期" title="清除日期" onClick={() => setTlDate('')}>
+                          <Icon name="close" size="16px" />
+                        </button>
+                      ) : null}
+                      <PillSelect
+                        className="m-filter__cat"
                         id="tlType"
                         value={tlType}
-                        onChange={(e) => setTlType(e.target.value as '' | RecType)}
-                        aria-label="按分类筛选"
-                      >
-                        <option value="">全部分类</option>
-                        {TYPE_KEYS.map((t) => (
-                          <option key={t} value={t}>
-                            {TYPES[t].label}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={(v) => setTlType(v as '' | RecType)}
+                        ariaLabel="按分类筛选"
+                        title="按分类筛选"
+                        options={[{ value: '', label: '全部分类' }, ...TYPE_KEYS.map((t) => ({ value: t, label: TYPES[t].label }))]}
+                      />
                     </div>
                     <div className="timeline-meta">
                       <span className="badge badge--b" id="todayCount">
                         {tlList.length} 条
                       </span>
-                      <span className="card-sub od-fill">{tlQuery.trim() || tlType ? '查找结果' : '全部记录'} · 按日期分隔 · 点条目看详情</span>
+                      <span className="card-sub od-fill">{tlDate || tlType ? '查找结果' : '全部记录'} · 按日期分隔 · 点条目看详情</span>
                       <button
                         type="button"
                         className="sec-head__more sort-toggle"
@@ -1529,11 +1571,31 @@ export default function MobilePage() {
             ))}
           </nav>
 
-          {/* AI 帮记悬浮入口（仅记录页且有宝宝时） */}
+          {/* 回到顶部（时间线向下滚动后出现，位于 AI 帮记上方） */}
           {screen === 'today' && hasBaby ? (
-            <button type="button" className="ai-fab" id="aiFab" onClick={openAI}>
-              <Icon name="sparkle" size="20px" />
-              AI 帮记
+            <button
+              type="button"
+              className={'ai-top' + (showTop ? ' is-on' : '')}
+              id="backToTop"
+              aria-label="回到顶部"
+              title="回到顶部"
+              tabIndex={showTop ? 0 : -1}
+              aria-hidden={!showTop}
+              onClick={() => {
+                const el = contentRef.current;
+                if (!el) return;
+                const reduce = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                el.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
+              }}
+            >
+              <Icon name="arrow-up" size="20px" />
+            </button>
+          ) : null}
+
+          {/* AI 帮记悬浮入口（仅记录页且有宝宝时；保留图标，去掉文字） */}
+          {screen === 'today' && hasBaby ? (
+            <button type="button" className="ai-fab" id="aiFab" aria-label="AI 帮记" title="AI 帮记" onClick={openAI}>
+              <Icon name="sparkle" size="22px" />
             </button>
           ) : null}
 

@@ -577,11 +577,11 @@
    ============================================================ */
 #screen-today .baby-card { padding: 12px 14px; gap: 0; }
 .m-filter { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
-.m-filter__search { position: relative; flex: 1 1 0; min-width: 0; }
-.m-filter__search .od-icon { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--ink-3); pointer-events: none; }
-.m-filter__search .input { width: 100%; min-height: 44px; padding-left: 38px; font-size: 15px; border-radius: var(--r-pill); }
-.m-filter__cat { flex: none; width: auto; max-width: 44%; min-height: 44px; padding: 0 34px 0 12px; font-size: 14px; font-weight: 700; border-radius: var(--r-pill); }
-.m-filter__cat.is-on { background: var(--yellow-soft); }
+.m-filter .datepick { flex: 1.1 1 0; min-width: 0; min-height: 44px; padding: 0 10px 0 12px; font-size: 14px; }
+.m-filter .pill-select { flex: 0.9 1 0; min-width: 0; }
+.m-filter .pill-select__native { width: 100%; min-height: 44px; padding: 0 32px 0 12px; font-size: 14px; }
+.m-filter .pill-select__chev { right: 11px; }
+.m-filter__clear { flex: none; width: 36px; height: 36px; min-width: 36px; min-height: 36px; margin: 0 -4px 0 -6px; border-radius: 50%; }
 #screen-today .timeline-meta { margin: 10px 0 4px; }
 #screen-today .timeline-meta .sort-toggle { min-height: 36px; }
 .timeline { gap: 14px; }
@@ -599,3 +599,53 @@
 #screen-vaccines .vaccine-row { padding: 10px 12px; }
 #screen-vaccines .ms-summary { margin-top: 0; }
 #statsVaccine .vac-brief { margin-top: 2px; }
+
+
+/* ============================================================
+   本轮：手机端回到顶部 + AI 帮记纯图标、统计小组件排序、动效
+   ============================================================ */
+.ai-fab { width: 50px; height: 50px; min-height: 50px; padding: 0; justify-content: center; gap: 0; border-radius: 50% 48% 50% 52% / 50% 52% 48% 50%; background: var(--mint); color: var(--mint-ink); font-size: 0; animation: none; will-change: transform; transition: transform var(--dur-base) var(--ease-spring), box-shadow var(--dur-base) var(--ease-out), background-color var(--dur-fast) var(--ease-out); }
+.ai-fab .od-icon { --od-icon-size: 23px; }
+.ai-fab:active { transform: translate(2px, 3px) scale(.96); box-shadow: none; }
+.ai-top { position: absolute; z-index: 28; right: 16px; bottom: calc(126px + var(--phone-safe-bottom)); width: 50px; height: 50px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 2px solid var(--line); border-radius: 50% 48% 50% 52% / 50% 52% 48% 50%; background: var(--surface); color: var(--ink); box-shadow: 3px 4px 0 var(--shadow); opacity: 0; transform: translateY(12px) scale(.8); pointer-events: none; visibility: hidden; transition: opacity var(--dur-base) var(--ease-out), transform var(--dur-base) var(--ease-spring), visibility 0s linear var(--dur-base), box-shadow var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out); }
+.ai-top.is-on { opacity: 1; transform: none; pointer-events: auto; visibility: visible; transition: opacity var(--dur-base) var(--ease-out), transform var(--dur-base) var(--ease-spring), visibility 0s, box-shadow var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out); }
+.ai-top.is-on:active { transform: translate(2px, 3px) scale(.94); box-shadow: none; background: var(--yellow); }
+
+/* 统计：标题行右侧的说明 + 排序按钮 */
+.chart-head { align-items: center; flex-wrap: wrap; row-gap: 4px; }
+.chart-head__right { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
+.chart-head .chart-title { flex: 1 1 auto; min-width: 0; }
+.chart-head .chart-note { white-space: nowrap; }
+.chart-head .sec-head__more { min-height: 32px; font-size: 12.5px; white-space: nowrap; }
+#statsBody > [data-stat-widget] { transition: transform var(--dur-base) var(--ease-spring); }
+@media (prefers-reduced-motion: no-preference) {
+  #statsBody > [data-stat-widget] { animation: widgetIn 420ms var(--ease-out) both; animation-delay: calc(var(--i, 0) * 45ms); }
+}
+
+/* 移动端动效：更顺滑的页面/弹层/条目入场与按压反馈 */
+.tab { transition: color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out); -webkit-tap-highlight-color: transparent; }
+.tab .od-icon { transition: transform var(--dur-spring) var(--ease-spring), color var(--dur-fast) var(--ease-out); }
+.tab:active .od-icon { transform: scale(.84); }
+.tl-item { animation: tlItemIn 420ms var(--ease-out) both; }
+@keyframes tlItemIn { from { opacity: 0; transform: translate3d(0, 10px, 0); } to { opacity: 1; transform: none; } }
+.tl-daygroup__items > .tl-item:nth-child(1) { animation-delay: 0ms; }
+.tl-daygroup__items > .tl-item:nth-child(2) { animation-delay: 40ms; }
+.tl-daygroup__items > .tl-item:nth-child(3) { animation-delay: 80ms; }
+.tl-daygroup__items > .tl-item:nth-child(4) { animation-delay: 120ms; }
+.tl-daygroup__items > .tl-item:nth-child(n+5) { animation-delay: 150ms; }
+.screen { animation: screenIn 300ms var(--ease-out) both; }
+.layer__panel { transform-origin: 50% 100%; }
+.layer--full .layer__panel { animation: pageIn 280ms var(--ease-out) both; }
+.ms-card, .vaccine-row, .pick-item, .set-row { transition: transform var(--dur-base) var(--ease-spring), box-shadow var(--dur-base) var(--ease-out), background-color var(--dur-base) var(--ease-out), border-color var(--dur-base) var(--ease-out); }
+.ms-card:active, .tl-item--clickable:active { transform: scale(.99); }
+.chip:active { transform: scale(.955); }
+.icon-btn:active { transition-duration: 80ms; }
+@media (hover: hover) {
+  .ai-fab:hover { transform: translateY(-2px); box-shadow: 4px 6px 0 var(--shadow); }
+  .ai-top.is-on:hover { transform: translateY(-2px); box-shadow: 4px 6px 0 var(--shadow); background: var(--yellow-soft); }
+  .ms-card:hover { transform: translateY(-2px); box-shadow: 4px 6px 0 var(--shadow); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tl-item, .screen, .layer--full .layer__panel, #statsBody > [data-stat-widget], .ai-top { animation: none !important; }
+  .ai-top { transition: opacity 120ms linear, visibility 0s linear 120ms; }
+}

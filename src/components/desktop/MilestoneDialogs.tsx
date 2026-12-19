@@ -646,7 +646,7 @@ export function MsManageDialog({
 }
 
 /* ============================================================
-   里程碑详情 & 分享卡片预览
+   里程碑详情（纯详情；点「分享」跳转到分享卡片窗口 ShareCardDialog）
    ============================================================ */
 
 export function MsDetailDialog({
@@ -654,54 +654,17 @@ export function MsDetailDialog({
   item,
   babyName,
   onClose,
-  toast,
+  onShare,
 }: {
   open: boolean;
   item: MilestoneItem | null;
   babyName: string;
   onClose: () => void;
-  toast: (msg: string, kind?: ToastKind) => void;
+  onShare: (item: MilestoneItem) => void;
 }) {
-  const [ratio, setRatio] = useState<'3:4' | '1:1'>('3:4');
-  const [noPhoto, setNoPhoto] = useState(false);
-  const [savingPng, setSavingPng] = useState(false);
-  const cardRef = useRef<HTMLDivElement>(null);
-
-  const savePng = async () => {
-    if (!item || !cardRef.current || savingPng) return;
-    setSavingPng(true);
-    try {
-      const plainTitle = item.title.replace(/[\\/:*?"<>|\s]+/g, '-');
-      await downloadCardPng(cardRef.current, `分享卡片-${plainTitle}-${ratio === '3:4' ? '3x4' : '1x1'}.png`);
-      toast('图片卡片已保存为 PNG', 'ok');
-    } catch (e) {
-      toast('生成图片失败：' + errMsg(e), 'err');
-    } finally {
-      setSavingPng(false);
-    }
-  };
-
-  useEffect(() => {
-    if (open) {
-      setRatio('3:4');
-      setNoPhoto(false);
-    }
-  }, [open, item?.id]);
-
   if (!item) return null;
 
   const hasMedia = !!(item.photo || item.media);
-  const showPhoto = hasMedia && !noPhoto;
-  const mediaInner = item.photo ? (
-    <img className="photo-thumb" src={item.photo} alt={item.title + ' 的照片'} />
-  ) : item.media ? (
-    <Art kind={item.media} />
-  ) : null;
-  const cardMedia = item.photo ? (
-    <img className="photo-thumb" src={item.photo} alt="分享卡片照片" />
-  ) : item.media ? (
-    <Art kind={item.media} />
-  ) : null;
 
   return (
     <Dialog
@@ -717,96 +680,46 @@ export function MsDetailDialog({
           <button type="button" className="btn btn--ghost" onClick={onClose}>
             关闭
           </button>
-          <button type="button" className="btn btn--primary" id="msShareSave" disabled={savingPng} onClick={savePng}>
-            {savingPng ? (
-              <span className="spin" style={{ display: 'inline-flex' }}>
-                <Icon name="refresh" size="18px" />
-              </span>
-            ) : (
-              <Icon name="download" size="18px" />
-            )}
-            {savingPng ? '正在生成…' : '保存图片卡片'}
+          <button type="button" className="btn btn--primary" id="msShareBtn" onClick={() => onShare(item)}>
+            <Icon name="share" size="18px" />
+            分享
           </button>
         </>
       }
     >
-      <div className="detail-split">
-        <div style={{ display: 'grid', gap: 10 }}>
-          {mediaInner ? (
-            <div className="art-thumb">{mediaInner}</div>
-          ) : (
-            <div className="card" style={{ display: 'grid', justifyItems: 'center', gap: 4, padding: 18, textAlign: 'center' }}>
-              <Mascot kind="rabbit" size={76} />
-              <b className="hand" style={{ fontSize: 18 }}>
-                还没有照片
-              </b>
-              <span className="card-sub">分享卡片会留白并提示“去拍一张”。</span>
-            </div>
-          )}
-          <div className="od-cluster" style={{ '--od-gap': '6px' } as CSSProperties}>
-            <span className="badge badge--y">{item.age}</span>
-            <span className="badge badge--muted">{item.group}</span>
-            <span className="badge badge--m">
-              <Icon name="check" size="12px" />
-              已记录
-            </span>
+      <div style={{ display: 'grid', gap: 10 }}>
+        {hasMedia ? (
+          <div className="art-thumb">
+            {item.photo ? <img className="photo-thumb" src={item.photo} alt={item.title + ' 的照片'} /> : <Art kind={item.media as string} />}
           </div>
-          <h4 className="hand" style={{ fontSize: 22, fontWeight: 700, lineHeight: 1.3 }}>
-            {item.title}
-          </h4>
-          <span className="badge badge--muted num">
-            {item.date}
-            {item.time ? ' ' + item.time : ''} · {babyName}
+        ) : (
+          <div className="card" style={{ display: 'grid', justifyItems: 'center', gap: 4, padding: 18, textAlign: 'center' }}>
+            <Mascot kind="rabbit" size={76} />
+            <b className="hand" style={{ fontSize: 18 }}>
+              还没有照片
+            </b>
+            <span className="card-sub">点「分享」后卡片会留白并提示“去拍一张”。</span>
+          </div>
+        )}
+        <div className="od-cluster" style={{ '--od-gap': '6px' } as CSSProperties}>
+          <span className="badge badge--y">{item.age}</span>
+          <span className="badge badge--muted">{item.group}</span>
+          <span className="badge badge--m">
+            <Icon name="check" size="12px" />
+            已记录
           </span>
-          <p style={{ fontSize: 14.5, lineHeight: 1.7, overflowWrap: 'anywhere' }}>{item.note || '暂无备注'}</p>
-          <p className="card-sub">同一个里程碑每个宝宝只记录一次；仅支持添加照片。</p>
         </div>
-        <div style={{ display: 'grid', gap: 10, justifyItems: 'center' }}>
-          <div className="seg" role="group" aria-label="卡片比例" style={{ width: '100%' }}>
-            <button type="button" className="seg__btn" id="msR34" aria-checked={ratio === '3:4'} onClick={() => setRatio('3:4')}>
-              3:4 竖版
-            </button>
-            <button type="button" className="seg__btn" id="msR11" aria-checked={ratio === '1:1'} onClick={() => setRatio('1:1')}>
-              1:1 方版
-            </button>
-          </div>
-          <div className="share-card" data-ratio={ratio} ref={cardRef}>
-            <span className="share-card__tape" aria-hidden="true" />
-            <span className="share-card__sticker" aria-hidden="true">
-              <Icon name="heart" size="17px" />
-            </span>
-            <div className="share-card__photo">
-              {showPhoto ? (
-                cardMedia
-              ) : (
-                <div className="share-card__blank">
-                  <Mascot kind="rabbit" size={60} />
-                  <b>去拍一张</b>
-                  <span>还没有照片，留白等你来补</span>
-                </div>
-              )}
-            </div>
-            <div className="share-card__text">
-              <span className="share-card__kicker">
-                <Icon name="baby" size="12px" />
-                宝宝成长记 · {babyName}
-              </span>
-              <span className="share-card__title">{item.title}</span>
-              {item.note ? <span className="share-card__note">{item.note}</span> : null}
-              <span className="share-card__kicker num">{item.date}</span>
-            </div>
-          </div>
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 700, color: 'var(--ink-2)' }}>
-            <input
-              type="checkbox"
-              id="msNoPhoto"
-              checked={noPhoto}
-              onChange={(e) => setNoPhoto(e.target.checked)}
-              style={{ width: 18, height: 18, accentColor: 'var(--yellow)' }}
-            />
-            预览无照片样式
-          </label>
+        <h4 className="hand" style={{ fontSize: 22, fontWeight: 700, lineHeight: 1.3 }}>
+          {item.title}
+        </h4>
+        <span className="badge badge--muted num" style={{ width: 'max-content' }}>
+          {item.date}
+          {item.time ? ' ' + item.time : ''} · {babyName}
+        </span>
+        <div className="card card--flat">
+          <p style={{ fontSize: 14.5, lineHeight: 1.7, overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{item.note || '暂无备注'}</p>
         </div>
+        <p className="card-sub">同一个里程碑每个宝宝只记录一次；仅支持添加照片。点右上角或底部的「分享」查看分享卡片并保存 PNG。</p>
       </div>
     </Dialog>
   );

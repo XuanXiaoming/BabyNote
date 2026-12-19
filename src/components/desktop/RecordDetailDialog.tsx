@@ -12,10 +12,11 @@ interface RecordDetailDialogProps {
   onClose: () => void;
   onEdit: (id: string) => void;
   onDelete: (id: string) => void;
+  onShare: (rec: Rec) => void;
 }
 
 /** 桌面端「记录详情」弹窗：展开查看整条记录与完整照片 */
-export function RecordDetailDialog({ open, rec, babyName, onClose, onEdit, onDelete }: RecordDetailDialogProps) {
+export function RecordDetailDialog({ open, rec, babyName, onClose, onEdit, onDelete, onShare }: RecordDetailDialogProps) {
   return (
     <Dialog
       id="recordDetailDialog"
@@ -34,6 +35,10 @@ export function RecordDetailDialog({ open, rec, babyName, onClose, onEdit, onDel
             <button type="button" className="btn btn--danger" id="recDetailDel" onClick={() => onDelete(rec.id)}>
               <Icon name="trash" size="17px" />
               删除
+            </button>
+            <button type="button" className="btn" id="recDetailShare" onClick={() => onShare(rec)}>
+              <Icon name="share" size="17px" />
+              分享
             </button>
             <button type="button" className="btn btn--primary" id="recDetailEdit" onClick={() => onEdit(rec.id)}>
               <Icon name="pencil" size="17px" />

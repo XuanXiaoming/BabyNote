@@ -300,13 +300,6 @@ a.btn { text-decoration: none; }
 .tl-toolbar--one { flex-wrap: nowrap; gap: 8px; align-items: center; }
 .tl-toolbar--one .search-wrap { flex: 1 1 240px; max-width: 420px; min-width: 180px; }
 .tl-toolbar--one .search-wrap .input { min-height: 42px; }
-.tl-tool { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 42px; padding: 0 12px; border: 2px solid var(--line); border-radius: var(--r-pill); background: var(--surface); box-shadow: var(--sticker-shadow-sm); color: var(--ink); font-weight: 700; font-size: 13.5px; white-space: nowrap; }
-.tl-tool .od-icon { color: var(--ink-2); flex: none; }
-.tl-date { position: relative; overflow: hidden; cursor: pointer; }
-.tl-date.is-on { background: var(--yellow-soft); }
-.tl-date__clear { flex: none; width: 42px; height: 42px; min-height: 42px; }
-.tl-cat { flex: none; width: auto; min-height: 42px; padding: 0 34px 0 14px; font-size: 13.5px; font-weight: 700; border-radius: var(--r-pill); box-shadow: var(--sticker-shadow-sm); }
-.tl-cat.is-on { background: var(--yellow-soft); }
 .tl-toolbar--one .sort-toggle { margin-left: auto; flex: none; min-height: 42px; padding: 0 14px; }
 .tl-groups { display: grid; gap: 14px; padding-bottom: 6px; }
 .tl-group { display: grid; gap: 8px; min-width: 0; }
@@ -323,3 +316,23 @@ a.btn { text-decoration: none; }
   .tl-toolbar--one .search-wrap { flex: 1 1 100%; max-width: none; }
   .tl-toolbar--one .sort-toggle { margin-left: auto; }
 }
+
+.tl-date__clear { flex: none; width: 42px; height: 42px; min-height: 42px; border-radius: 50%; }
+.tl-toolbar--one .pill-select.tl-cat { flex: none; }
+.tl-toolbar--one .pill-select.tl-cat .pill-select__native { min-height: 42px; }
+.tl-date.datepick { min-height: 42px; }
+
+/* 统计小组件网格 + 排序按钮 + 分享窗口 */
+.stats-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 18px; align-items: stretch; }
+.stat-w { min-width: 0; display: grid; }
+.stat-w--12 { grid-column: span 12; }
+.stat-w--6 { grid-column: span 6; }
+.stat-w--4 { grid-column: span 4; }
+.stat-w > .card { height: 100%; align-content: start; }
+@media (max-width: 1180px) { .stat-w--4 { grid-column: span 6; } }
+@media (max-width: 900px) { .stat-w--6, .stat-w--4 { grid-column: span 12; } }
+.sec-head__right { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.share-dlg { display: grid; gap: 12px; justify-items: center; }
+.share-dlg .seg { justify-content: center; }
+.share-dlg .share-stage { display: grid; gap: 8px; justify-items: center; width: 100%; }
+#shareCardDialog .share-card { max-width: 270px; }

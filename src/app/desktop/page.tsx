@@ -13,10 +13,15 @@ import { MsDetailDialog, MsManageDialog, MsPickDialog, MsRecordDialog } from '@/
 import { AiKeyField } from '@/components/AiKeyField';
 import { BabyProfile } from '@/components/BabyProfile';
 import { VaccineBrief } from '@/components/VaccineBrief';
+import { DatePickButton } from '@/components/DatePickButton';
+import { PillSelect } from '@/components/PillSelect';
+import { WidgetTools } from '@/components/WidgetTools';
+import { ShareCardDialog, type ShareCardInfo } from '@/components/desktop/ShareCardDialog';
 import { useTheme } from '@/components/ThemeProvider';
 import { api, apiDelete, apiGet, apiPatch, apiPost, downloadBlob, errMsg, fileNameFromDisposition } from '@/lib/client-api';
 import { chartRange, computeBabyStats } from '@/lib/stats-client';
 import { useIncrementalLimit } from '@/lib/useIncrementalLimit';
+import { useWidgetOrder } from '@/lib/useWidgetOrder';
 import { dateLabelYMD, groupByDate, selectTimeline } from '@/lib/timeline';
 import type { ApiBabyDetail, ApiSettings, ApiState } from '@/lib/api-types';
 import {
@@ -66,6 +71,18 @@ const NAV_SYS: { key: PageKey; icon: string; label: string }[] = [
   { key: 'backup', icon: 'cloud', label: '备份状态' },
   { key: 'settings', icon: 'settings', label: '设置' },
 ];
+
+type StatWidgetId = 'vaccine' | 'height' | 'weight' | 'sleep' | 'feed' | 'diaper' | 'milestone';
+const STAT_WIDGETS: { id: StatWidgetId; name: string; span: 12 | 6 | 4 }[] = [
+  { id: 'vaccine', name: '疫苗接种情况', span: 12 },
+  { id: 'height', name: '身高曲线', span: 6 },
+  { id: 'weight', name: '体重曲线', span: 6 },
+  { id: 'sleep', name: '睡眠作息时间轴', span: 12 },
+  { id: 'feed', name: '喂养次数', span: 4 },
+  { id: 'diaper', name: '排便次数', span: 4 },
+  { id: 'milestone', name: '里程碑时间线', span: 4 },
+];
+const STAT_WIDGET_DEFAULT = STAT_WIDGETS.map((w) => w.id);
 
 type ConfirmState =
   | { kind: 'delete-record'; id: string }
@@ -213,6 +230,8 @@ export default function DesktopPage() {
   const [detailId, setDetailId] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const [vacDlg, setVacDlg] = useState<{ key: number; item: VaccineItem | null } | null>(null);
+  const [shareDlg, setShareDlg] = useState<{ kind: 'milestone' | 'record'; id: string } | null>(null);
+  const statOrder = useWidgetOrder<StatWidgetId>('bg_stats_order_desktop_v1', STAT_WIDGET_DEFAULT);
 
   const dialogSeq = useRef(0);
   const exportTimer = useRef<number | null>(null);
@@ -279,6 +298,16 @@ export default function DesktopPage() {
 
   const openRecordDetail = (id: string) => {
     if (records.some((r) => r.id === id)) setDetailId(id);
+  };
+
+  /* 所有「分享」按钮统一跳到分享卡片窗口（关闭详情弹窗，避免两个原生 dialog 叠在一起） */
+  const openShareForRecord = (rec: Rec) => {
+    setDetailId(null);
+    setShareDlg({ kind: 'record', id: rec.id });
+  };
+  const openShareForMilestone = (item: MilestoneItem) => {
+    setMsDetailId(null);
+    setShareDlg({ kind: 'milestone', id: item.id });
   };
 
   const saveRecordDialog = async (data: RecSaveData, editingId: string | null) => {
@@ -1097,37 +1126,21 @@ export default function DesktopPage() {
               aria-label="搜索记录（支持时间、分类、模糊查询）"
             />
           </div>
-          <label className={'tl-tool tl-date' + (selectedDate ? ' is-on' : '')} title="按日期筛选（点击任意位置选择日期）">
-            <Icon name="today" size="16px" />
-            <span id="tlDate">{selectedDate ? dateLabelYMD(selectedDate) : '全部日期'}</span>
-            <Icon name="chevron-down" size="14px" />
-            <input
-              type="date"
-              className="date-nav__input"
-              value={selectedDate}
-              onChange={(e) => setSelectedDate(e.target.value)}
-              aria-label="按日期筛选"
-            />
-          </label>
+          <DatePickButton value={selectedDate} onChange={setSelectedDate} ariaLabel="按日期筛选" placeholder="全部日期" id="tlDate" className="tl-date" title="按日期筛选：点击按钮任意位置选择日期" />
           {selectedDate ? (
             <button type="button" className="icon-btn icon-btn--plain tl-date__clear" id="tlDateClear" aria-label="清除日期筛选" title="清除日期筛选" onClick={() => setSelectedDate('')}>
               <Icon name="close" size="16px" />
             </button>
           ) : null}
-          <select
-            className={'select tl-cat' + (timelineFilter ? ' is-on' : '')}
+          <PillSelect
+            className="tl-cat"
             id="tlType"
             value={timelineFilter}
-            onChange={(e) => setTimelineFilter(e.target.value as '' | RecType)}
-            aria-label="按分类筛选"
-          >
-            <option value="">全部分类</option>
-            {TYPE_KEYS.map((t) => (
-              <option key={t} value={t}>
-                {TYPES[t].label}
-              </option>
-            ))}
-          </select>
+            onChange={(v) => setTimelineFilter(v as '' | RecType)}
+            ariaLabel="按分类筛选"
+            title="按分类筛选"
+            options={[{ value: '', label: '全部分类' }, ...TYPE_KEYS.map((t) => ({ value: t, label: TYPES[t].label }))]}
+          />
           <button
             type="button"
             className="btn btn--sm sort-toggle"
@@ -1146,7 +1159,7 @@ export default function DesktopPage() {
     );
   };
 
-  /* ---------- 页面：统计 ---------- */
+  /* ---------- 页面：统计（小组件可用 ↑ ↓ 人工排序，顺序存本机 localStorage） ---------- */
   const renderStats = () => {
     if (!hasBaby) {
       return (
@@ -1167,11 +1180,167 @@ export default function DesktopPage() {
         <span>{text}</span>
       </div>
     );
+    const order = statOrder.order;
+    const total = order.length;
+
+    const head = (id: StatWidgetId, title: ReactNode, note: ReactNode, extra?: ReactNode) => (
+      <div className="sec-head">
+        <h3 className="sec-title">{title}</h3>
+        <div className="sec-head__right">
+          {note != null ? <span className="chart-note">{note}</span> : null}
+          {extra}
+          <WidgetTools index={order.indexOf(id)} total={total} name={STAT_WIDGETS.find((w) => w.id === id)?.name || ''} onMove={(d) => statOrder.move(id, d)} />
+        </div>
+      </div>
+    );
+
+    const renderWidget = (id: StatWidgetId): ReactNode => {
+      if (id === 'vaccine') {
+        return (
+          <section className="card chart-card" id="statsVaccine" data-card="vaccine">
+            {head(
+              'vaccine',
+              <>
+                <Icon name="vaccine" size="20px" />
+                疫苗接种情况
+              </>,
+              null,
+              <button type="button" className="btn btn--ghost btn--sm" onClick={() => goPage('vaccines')}>
+                全部疫苗
+                <Icon name="chevron-right" size="14px" />
+              </button>,
+            )}
+            <VaccineBrief vaccines={babyDetail.vaccines} birthDate={babyDetail.birthDate} today={today} variant="desktop" />
+            <p className="card-sub">只显示三条：上次接种的疫苗，以及按计划日期离今天最近的两支待接种疫苗和计划接种时间。</p>
+          </section>
+        );
+      }
+      if (id === 'height') {
+        return (
+          <section className="card chart-card" data-card="height">
+            {head('height', '身高曲线', stats.height.length ? stats.height.length + ' 条记录' : '暂无记录')}
+            <div className="legend">
+              <span>
+                <i style={{ background: 'var(--blue)' }} />
+                身高 cm
+              </span>
+            </div>
+            {stats.height.length ? (
+              <DesktopLineChart W={560} H={250} names="身高曲线" series={[{ color: 'var(--blue)', min: hRange.min, max: hRange.max, points: stats.height }]} />
+            ) : (
+              emptyBlock('还没有身高记录 · 在“新增记录 → 身高体重”里记一次')
+            )}
+            {stats.height.length ? (
+              <p className="card-sub">
+                最新身高 {stats.height[stats.height.length - 1].v} cm
+                {stats.height.length > 1 ? ' · 首末相差 ' + (stats.height[stats.height.length - 1].v - stats.height[0].v).toFixed(1) + ' cm' : ''}
+              </p>
+            ) : null}
+          </section>
+        );
+      }
+      if (id === 'weight') {
+        return (
+          <section className="card chart-card" data-card="weight">
+            {head('weight', '体重曲线', stats.weight.length ? stats.weight.length + ' 条记录' : '暂无记录')}
+            <div className="legend">
+              <span>
+                <i style={{ background: 'var(--mint)' }} />
+                体重 kg
+              </span>
+            </div>
+            {stats.weight.length ? (
+              <DesktopLineChart W={560} H={250} names="体重曲线" series={[{ color: 'var(--mint)', min: wRange.min, max: wRange.max, points: stats.weight }]} />
+            ) : (
+              emptyBlock('还没有体重记录 · 在“新增记录 → 身高体重”里记一次')
+            )}
+            {stats.weight.length ? (
+              <p className="card-sub">
+                最新体重 {stats.weight[stats.weight.length - 1].v} kg
+                {stats.weight.length > 1 ? ' · 首末相差 ' + (stats.weight[stats.weight.length - 1].v - stats.weight[0].v).toFixed(1) + ' kg' : ''}
+              </p>
+            ) : null}
+          </section>
+        );
+      }
+      if (id === 'sleep') {
+        return (
+          <section className="card chart-card" data-card="sleep">
+            {head('sleep', '睡眠作息时间轴', '最近 7 天 · 每行一天（12:00 → 次日 12:00）')}
+            <div className="legend">
+              <span>
+                <i style={{ background: 'var(--blue)' }} />
+                夜间睡眠时段
+              </span>
+              <span>
+                <i style={{ background: 'var(--yellow)' }} />
+                小睡时段
+              </span>
+              <span>
+                <span className="legend-dot" />
+                起夜次数（每行右侧）
+              </span>
+            </div>
+            {stats.sleepDays.length ? (
+              <>
+                <SleepRhythmChart days={stats.sleepDays} />
+                <p className="card-sub">
+                  平均 {stats.avgSleep.hours} 小时 / 天 · 平均起夜 {stats.avgSleep.wakes} 次 · 只统计有睡眠记录的天数 · 悬停条形可看具体起止时间
+                </p>
+              </>
+            ) : (
+              emptyBlock('最近 7 天还没有睡眠记录 · 在“新增记录 → 睡眠”里记一次（选好小睡 / 夜睡）')
+            )}
+          </section>
+        );
+      }
+      if (id === 'feed') {
+        return (
+          <section className="card chart-card" data-card="feed">
+            {head('feed', '喂养次数', '最近 7 天 · 共 ' + totalFeeds + ' 次')}
+            <DesktopBarChart W={380} H={230} labels={stats.weekLabels} values={stats.feedCounts} color="var(--blue)" />
+            <p className="card-sub">{totalFeeds ? '按每天记录的喂养条数统计' : '最近 7 天还没有喂养记录'}</p>
+          </section>
+        );
+      }
+      if (id === 'diaper') {
+        return (
+          <section className="card chart-card" data-card="diaper">
+            {head('diaper', '排便次数', '最近 7 天 · 共 ' + totalDiapers + ' 次')}
+            <DesktopBarChart W={380} H={230} labels={stats.weekLabels} values={stats.diaperCounts} color="var(--yellow)" />
+            <p className="card-sub">{totalDiapers ? '按每天记录的拉便条数统计' : '最近 7 天还没有拉便记录'}</p>
+          </section>
+        );
+      }
+      return (
+        <section className="card chart-card" data-card="milestone">
+          {head('milestone', '里程碑时间线', '最近 5 个')}
+          {recordedMs().length ? (
+            <div>
+              {recordedMs()
+                .slice(0, 5)
+                .map((m) => (
+                  <div key={m.id} className="ms-mini__row">
+                    <span className="ms-mini__date">{m.date}</span>
+                    <span style={{ fontWeight: 700, fontSize: 14 }}>{m.title}</span>
+                    <span className="tone-c" style={{ display: 'inline-flex', width: 30, height: 30, alignItems: 'center', justifyContent: 'center', border: '1.5px solid var(--line)', borderRadius: '10px 12px 11px 13px' }}>
+                      <Icon name="milestone" size="16px" />
+                    </span>
+                  </div>
+                ))}
+            </div>
+          ) : (
+            <p className="card-sub">还没有已记录的里程碑。</p>
+          )}
+        </section>
+      );
+    };
+
     return (
       <>
         {pageHead(
           '统计图表',
-          baby.name + ' · 身高、体重分开看，睡眠按时间段与起夜次数展开（全部来自真实记录）',
+          baby.name + ' · 身高、体重分开看，睡眠按时间段与起夜次数展开（全部来自真实记录）· 小组件可用 ↑ ↓ 调整顺序',
           <button
             type="button"
             className="btn btn--sm"
@@ -1198,140 +1367,16 @@ export default function DesktopPage() {
           </button>,
         )}
         <div className="list-scroll" id="statsScroll">
-          <div className="stats-wrap">
-            <section className="card chart-card" id="statsVaccine">
-              <div className="sec-head">
-                <h3 className="sec-title">
-                  <Icon name="vaccine" size="20px" />
-                  疫苗接种情况
-                </h3>
-                <button type="button" className="btn btn--ghost btn--sm" onClick={() => goPage('vaccines')}>
-                  全部疫苗
-                  <Icon name="chevron-right" size="14px" />
-                </button>
-              </div>
-              <VaccineBrief vaccines={babyDetail.vaccines} birthDate={babyDetail.birthDate} today={today} variant="desktop" />
-              <p className="card-sub">只显示三条：上次接种的疫苗，以及按计划日期离今天最近的两支待接种疫苗和计划接种时间。</p>
-            </section>
-            <div className="cols-2">
-              <section className="card chart-card">
-                <div className="sec-head">
-                  <h3 className="sec-title">身高曲线</h3>
-                  <span className="chart-note">{stats.height.length ? stats.height.length + ' 条记录' : '暂无记录'}</span>
+          <div className="stats-grid">
+            {order.map((id) => {
+              const meta = STAT_WIDGETS.find((w) => w.id === id);
+              if (!meta) return null;
+              return (
+                <div key={id} className={'stat-w stat-w--' + meta.span} data-stat-widget={id} style={{ '--i': order.indexOf(id) } as CSSProperties}>
+                  {renderWidget(id)}
                 </div>
-                <div className="legend">
-                  <span>
-                    <i style={{ background: 'var(--blue)' }} />
-                    身高 cm
-                  </span>
-                </div>
-                {stats.height.length ? (
-                  <DesktopLineChart W={560} H={250} names="身高曲线" series={[{ color: 'var(--blue)', min: hRange.min, max: hRange.max, points: stats.height }]} />
-                ) : (
-                  emptyBlock('还没有身高记录 · 在“新增记录 → 身高体重”里记一次')
-                )}
-                {stats.height.length ? (
-                  <p className="card-sub">
-                    最新身高 {stats.height[stats.height.length - 1].v} cm
-                    {stats.height.length > 1 ? ' · 首末相差 ' + (stats.height[stats.height.length - 1].v - stats.height[0].v).toFixed(1) + ' cm' : ''}
-                  </p>
-                ) : null}
-              </section>
-              <section className="card chart-card">
-                <div className="sec-head">
-                  <h3 className="sec-title">体重曲线</h3>
-                  <span className="chart-note">{stats.weight.length ? stats.weight.length + ' 条记录' : '暂无记录'}</span>
-                </div>
-                <div className="legend">
-                  <span>
-                    <i style={{ background: 'var(--mint)' }} />
-                    体重 kg
-                  </span>
-                </div>
-                {stats.weight.length ? (
-                  <DesktopLineChart W={560} H={250} names="体重曲线" series={[{ color: 'var(--mint)', min: wRange.min, max: wRange.max, points: stats.weight }]} />
-                ) : (
-                  emptyBlock('还没有体重记录 · 在“新增记录 → 身高体重”里记一次')
-                )}
-                {stats.weight.length ? (
-                  <p className="card-sub">
-                    最新体重 {stats.weight[stats.weight.length - 1].v} kg
-                    {stats.weight.length > 1 ? ' · 首末相差 ' + (stats.weight[stats.weight.length - 1].v - stats.weight[0].v).toFixed(1) + ' kg' : ''}
-                  </p>
-                ) : null}
-              </section>
-            </div>
-            <section className="card chart-card">
-              <div className="sec-head">
-                <h3 className="sec-title">睡眠作息时间轴</h3>
-                <span className="chart-note">最近 7 天 · 每行一天（12:00 → 次日 12:00）</span>
-              </div>
-              <div className="legend">
-                <span>
-                  <i style={{ background: 'var(--blue)' }} />
-                  夜间睡眠时段
-                </span>
-                <span>
-                  <i style={{ background: 'var(--yellow)' }} />
-                  小睡时段
-                </span>
-                <span>
-                  <span className="legend-dot" />
-                  起夜次数（每行右侧）
-                </span>
-              </div>
-              {stats.sleepDays.length ? (
-                <>
-                  <SleepRhythmChart days={stats.sleepDays} />
-                  <p className="card-sub">
-                    平均 {stats.avgSleep.hours} 小时 / 天 · 平均起夜 {stats.avgSleep.wakes} 次 · 只统计有睡眠记录的天数 · 悬停条形可看具体起止时间
-                  </p>
-                </>
-              ) : (
-                emptyBlock('最近 7 天还没有睡眠记录 · 在“新增记录 → 睡眠”里记一次（选好小睡 / 夜睡）')
-              )}
-            </section>
-            <div className="cols-3">
-              <section className="card chart-card">
-                <div className="sec-head">
-                  <h3 className="sec-title">喂养次数</h3>
-                  <span className="chart-note">最近 7 天 · 共 {totalFeeds} 次</span>
-                </div>
-                <DesktopBarChart W={380} H={230} labels={stats.weekLabels} values={stats.feedCounts} color="var(--blue)" />
-                <p className="card-sub">{totalFeeds ? '按每天记录的喂养条数统计' : '最近 7 天还没有喂养记录'}</p>
-              </section>
-              <section className="card chart-card">
-                <div className="sec-head">
-                  <h3 className="sec-title">排便次数</h3>
-                  <span className="chart-note">最近 7 天 · 共 {totalDiapers} 次</span>
-                </div>
-                <DesktopBarChart W={380} H={230} labels={stats.weekLabels} values={stats.diaperCounts} color="var(--yellow)" />
-                <p className="card-sub">{totalDiapers ? '按每天记录的拉便条数统计' : '最近 7 天还没有拉便记录'}</p>
-              </section>
-              <section className="card chart-card">
-                <div className="sec-head">
-                  <h3 className="sec-title">里程碑时间线</h3>
-                  <span className="chart-note">最近 5 个</span>
-                </div>
-                {recordedMs().length ? (
-                  <div>
-                    {recordedMs()
-                      .slice(0, 5)
-                      .map((m) => (
-                        <div key={m.id} className="ms-mini__row">
-                          <span className="ms-mini__date">{m.date}</span>
-                          <span style={{ fontWeight: 700, fontSize: 14 }}>{m.title}</span>
-                          <span className="tone-c" style={{ display: 'inline-flex', width: 30, height: 30, alignItems: 'center', justifyContent: 'center', border: '1.5px solid var(--line)', borderRadius: '10px 12px 11px 13px' }}>
-                            <Icon name="milestone" size="16px" />
-                          </span>
-                        </div>
-                      ))}
-                  </div>
-                ) : (
-                  <p className="card-sub">还没有已记录的里程碑。</p>
-                )}
-              </section>
-            </div>
+              );
+            })}
           </div>
         </div>
       </>
@@ -2321,6 +2366,14 @@ export default function DesktopPage() {
   const msRecItem = msRec ? catalog.find((x) => x.id === msRec.itemId) || null : null;
   const msDetailItem = msDetailId ? catalog.find((x) => x.id === msDetailId) || null : null;
   const detailRec = detailId ? records.find((r) => r.id === detailId) || null : null;
+  let shareInfo: ShareCardInfo | null = null;
+  if (shareDlg?.kind === 'milestone') {
+    const m = catalog.find((x) => x.id === shareDlg.id);
+    if (m) shareInfo = { title: m.title, note: m.note, date: m.date, time: m.time, photo: m.photo || null, media: m.media || null };
+  } else if (shareDlg?.kind === 'record') {
+    const r = records.find((x) => x.id === shareDlg.id);
+    if (r) shareInfo = { title: r.title, note: r.detail, date: r.date || today, time: r.time, photo: r.photo || null, media: r.media || null };
+  }
 
   /* ---------- 首次加载 ---------- */
   if (!state) {
@@ -2502,7 +2555,7 @@ export default function DesktopPage() {
         <VaccineDialog key={vacDlg.key} open item={vacDlg.item} onClose={() => setVacDlg(null)} onSubmit={submitVaccine} />
       ) : null}
 
-      <MsDetailDialog open={!!msDetailItem} item={msDetailItem} babyName={baby.name} onClose={() => setMsDetailId(null)} toast={toast} />
+      <MsDetailDialog open={!!msDetailItem} item={msDetailItem} babyName={baby.name} onClose={() => setMsDetailId(null)} onShare={openShareForMilestone} />
 
       <RecordDetailDialog
         open={!!detailRec}
@@ -2517,7 +2570,10 @@ export default function DesktopPage() {
           setDetailId(null);
           askDelete(id);
         }}
+        onShare={openShareForRecord}
       />
+
+      <ShareCardDialog open={!!shareInfo} card={shareInfo} babyName={baby.name} onClose={() => setShareDlg(null)} toast={toast} />
 
       <Dialog
         id="confirmDialog"
