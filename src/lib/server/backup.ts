@@ -28,9 +28,12 @@ export interface BackupInfo {
 export const MAX_BACKUPS = 3;
 const p2 = (n: number) => (n < 10 ? '0' : '') + n;
 
+/** 备份文件名直接带可读的备份时间：backup-2026-12-20_00-15-30.zip（旧格式 backup-20261219-232719.zip 仍兼容） */
 function backupName(d = new Date()) {
-  return `backup-${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}.zip`;
+  return `backup-${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}_${p2(d.getHours())}-${p2(d.getMinutes())}-${p2(d.getSeconds())}.zip`;
 }
+
+export const BACKUP_NAME_RE = /^backup-[0-9A-Za-z_-]+\.zip$/;
 
 function metaPath(dir: string, zipName: string) {
   return path.join(dir, zipName + '.json');
@@ -116,16 +119,15 @@ export function createBackup(note: string): BackupInfo {
   return info;
 }
 
-/** 从备份 zip 全量恢复：先自动做一份当前快照，再替换数据库与媒体目录 */
-export function restoreBackup(name: string, ctx: AuditCtx): { restored: string; preBackup: string } {
-  if (!/^backup-[0-9A-Za-z_-]+\.zip$/.test(name)) throw new Error('备份文件名不合法');
-  const zipPath = path.join(backupsDir(), name);
-  if (!fs.existsSync(zipPath)) throw new Error('备份文件不存在');
-  const entries = unzipSync(new Uint8Array(fs.readFileSync(zipPath)));
-  const manifestRaw = entries['manifest.json'];
+/** 从已解压的备份条目全量恢复：先自动做一份当前快照，再替换数据库与媒体目录 */
+export function restoreFromEntries(
+  entries: Record<string, Uint8Array>,
+  manifest: { format?: string; createdAt?: string; note?: string },
+  label: string,
+  ctx: AuditCtx,
+): { restored: string; preBackup: string } {
   const dbEntry = entries['app.db'];
-  if (!manifestRaw || !dbEntry) throw new Error('备份文件不完整（缺少 manifest 或数据库）');
-  const manifest = JSON.parse(strFromU8(manifestRaw));
+  if (!dbEntry) throw new Error('备份文件不完整（缺少 manifest 或数据库）');
   if (manifest.format !== 'baby-growth-diary-backup') throw new Error('不是本应用的备份文件');
 
   const pre = createBackup('恢复前自动备份');
@@ -154,10 +156,46 @@ export function restoreBackup(name: string, ctx: AuditCtx): { restored: string; 
 
   /* 重新打开数据库（会自动执行建表检查） */
   getDb();
-  /* 备份保留策略可能把刚恢复的备份当作最旧删除——副本已在内存中完成恢复，无需处理 */
   setSetting('schema_version', '1');
-  writeAudit(ctx, '恢复', '备份', `从 ${name} 恢复（恢复前已自动备份：${pre.name}）`, '系统');
-  return { restored: name, preBackup: pre.name };
+  writeAudit(ctx, '恢复', '备份', `从 ${label} 全量恢复（恢复前已自动备份：${pre.name}）`, '系统');
+  return { restored: label, preBackup: pre.name };
+}
+
+/** 从服务器备份列表里的 zip 全量恢复 */
+export function restoreBackup(name: string, ctx: AuditCtx): { restored: string; preBackup: string } {
+  if (!BACKUP_NAME_RE.test(name)) throw new Error('备份文件名不合法');
+  const zipPath = path.join(backupsDir(), name);
+  if (!fs.existsSync(zipPath)) throw new Error('备份文件不存在');
+  let entries: Record<string, Uint8Array>;
+  let manifest: { format?: string; createdAt?: string; note?: string };
+  try {
+    entries = unzipSync(new Uint8Array(fs.readFileSync(zipPath)));
+    const manifestRaw = entries['manifest.json'];
+    if (!manifestRaw) throw new Error('缺少 manifest');
+    manifest = JSON.parse(strFromU8(manifestRaw));
+  } catch (e) {
+    if (e instanceof Error && e.message === '缺少 manifest') throw new Error('备份文件不完整（缺少 manifest 或数据库）');
+    throw new Error('无法解析备份文件，可能已损坏');
+  }
+  return restoreFromEntries(entries, manifest, name, ctx);
+}
+
+/** 删除指定备份（zip + sidecar 元数据），返回被删除的备份信息 */
+export function deleteBackup(name: string): BackupInfo {
+  if (!BACKUP_NAME_RE.test(name)) throw new Error('备份文件名不合法');
+  const zipPath = path.join(backupsDir(), name);
+  const meta = metaPath(backupsDir(), name);
+  if (!fs.existsSync(zipPath) && !fs.existsSync(meta)) throw new Error('备份文件不存在或已删除');
+  let info: BackupInfo = { name, note: '', createdAt: '', size: 0 };
+  try {
+    if (fs.existsSync(meta)) info = { ...info, ...JSON.parse(fs.readFileSync(meta, 'utf8')) };
+    else info.createdAt = fs.statSync(zipPath).mtime.toISOString().slice(0, 19).replace('T', ' ');
+  } catch {
+    /* ignore broken meta */
+  }
+  fs.rmSync(zipPath, { force: true });
+  fs.rmSync(meta, { force: true });
+  return info;
 }
 
 /** 定时任务：每天 03:00 后首次运行自动备份（记录在 settings.last_auto_backup） */

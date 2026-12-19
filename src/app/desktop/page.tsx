@@ -53,7 +53,7 @@ import {
   type VaccineItem,
 } from '@/lib/data';
 
-type PageKey = 'overview' | 'timeline' | 'stats' | 'milestones' | 'vaccines' | 'data' | 'audit' | 'backup' | 'settings' | 'profile';
+type PageKey = 'overview' | 'timeline' | 'stats' | 'milestones' | 'vaccines' | 'data' | 'audit' | 'settings' | 'profile';
 type Strategy = 'skip' | 'overwrite';
 
 const PAGE_TITLES: Record<PageKey, string> = {
@@ -64,7 +64,6 @@ const PAGE_TITLES: Record<PageKey, string> = {
   vaccines: '疫苗接种',
   data: '数据管理',
   audit: '审计日志',
-  backup: '备份状态',
   settings: '设置',
   profile: '宝宝档案',
 };
@@ -79,7 +78,6 @@ const NAV_MAIN: { key: PageKey; icon: string; label: string }[] = [
 const NAV_SYS: { key: PageKey; icon: string; label: string }[] = [
   { key: 'data', icon: 'file', label: '数据管理' },
   { key: 'audit', icon: 'history', label: '审计日志' },
-  { key: 'backup', icon: 'cloud', label: '备份状态' },
   { key: 'settings', icon: 'settings', label: '设置' },
 ];
 
@@ -99,6 +97,7 @@ type ConfirmState =
   | { kind: 'delete-record'; id: string }
   | { kind: 'delete-vaccine'; id: string }
   | { kind: 'restore'; name: string }
+  | { kind: 'delete-backup'; name: string }
   | { kind: 'import' };
 
 const EMPTY_BABY: DesktopBaby = {
@@ -596,19 +595,31 @@ export default function DesktopPage() {
       const form = new FormData();
       form.append('file', importFile, importFile.name);
       form.append('strategy', importStrategy);
-      const r = await api<{ added: number; skipped: number; overwritten: number; preBackup: string; scopeName: string }>('/api/import', { method: 'POST', body: form });
+      const r = await api<{ kind?: 'export' | 'backup'; restored?: boolean; added: number; skipped: number; overwritten: number; preBackup: string; scopeName: string }>('/api/import', { method: 'POST', body: form });
       if (importTimer.current !== null) window.clearInterval(importTimer.current);
       importTimer.current = null;
       setImportProg(100);
-      setImportState(
-        <>
-          <b className="ok-color">
-            <Icon name="check" size="14px" /> 导入完成
-          </b>
-          ：新增 {r.added} 条、覆盖 {r.overwritten} 条、跳过 {r.skipped} 条；导入前自动备份已生成（{r.preBackup}）
-        </>,
-      );
-      toast('导入完成：新增 ' + r.added + ' 条，覆盖 ' + r.overwritten + ' 条，跳过 ' + r.skipped + ' 条', 'ok');
+      if (r.kind === 'backup') {
+        setImportState(
+          <>
+            <b className="ok-color">
+              <Icon name="check" size="14px" /> 已从备份全量恢复
+            </b>
+            ：{r.scopeName || '备份包'}；恢复前自动备份已生成（{r.preBackup}），原数据仍可从备份列表切回
+          </>,
+        );
+        toast('备份包已全量恢复（恢复前已自动备份：' + r.preBackup + '）', 'ok');
+      } else {
+        setImportState(
+          <>
+            <b className="ok-color">
+              <Icon name="check" size="14px" /> 导入完成
+            </b>
+            ：新增 {r.added} 条、覆盖 {r.overwritten} 条、跳过 {r.skipped} 条；导入前自动备份已生成（{r.preBackup}）
+          </>,
+        );
+        toast('导入完成：新增 ' + r.added + ' 条，覆盖 ' + r.overwritten + ' 条，跳过 ' + r.skipped + ' 条', 'ok');
+      }
       setImportFile(null);
       if (importFileRef.current) importFileRef.current.value = '';
       await refresh();
@@ -653,6 +664,17 @@ export default function DesktopPage() {
       toast(errMsg(e), 'err');
     } finally {
       setRestoring(false);
+    }
+  };
+
+  const deleteBackup = async (name: string) => {
+    try {
+      await apiDelete('/api/backups/' + encodeURIComponent(name));
+      setConfirm(null);
+      await refresh();
+      toast('已删除备份 ' + name + '（备份文件与元数据已从磁盘移除）', 'info');
+    } catch (e) {
+      toast(errMsg(e), 'err');
     }
   };
 
@@ -890,8 +912,8 @@ export default function DesktopPage() {
                   : '还没有备份。每日 03:00 自动备份，保留最近 3 份；也可以现在手动备份一次。'}
               </p>
               <div className="od-cluster" style={{ '--od-gap': '8px', marginTop: 10 } as CSSProperties}>
-                <button type="button" className="btn btn--sm" onClick={() => goPage('backup')}>
-                  查看备份
+                <button type="button" className="btn btn--sm" onClick={() => goPage('data')}>
+                  数据管理与备份
                   <Icon name="chevron-right" size="14px" />
                 </button>
                 <button type="button" className="btn btn--primary btn--sm" disabled={backupRunning} onClick={runBackup}>
@@ -1665,14 +1687,14 @@ export default function DesktopPage() {
     const photoCount = records.filter((r) => r.photo).length + (babyDetail?.docs.length || 0) + (babyDetail?.avatarUrl ? 1 : 0);
     return (
       <>
-        {pageHead('数据管理', '导出 zip 含 manifest.json + data.json + media/；导入按 id 合并，导入前自动备份，冲突策略为跳过或覆盖')}
+        {pageHead('数据管理', '导出 = 数据迁移包（按 id 合并 / 覆盖）；备份 = 定时全量快照（每日 03:00 + 手动，保留最近 3 份）。导出包与备份包都可以在这里导入。')}
         <div className="cols-2">
           <section className="card action-card">
             <h3 className="sec-title">
               <Icon name="download" size="20px" />
-              导出
+              导出（数据迁移包）
             </h3>
-            <p className="card-sub">可以导出全部宝宝，也可以只导出某一个宝宝的档案、记录、里程碑、疫苗与图片。</p>
+            <p className="card-sub">用于把数据迁移或合并到另一台设备：可以导出全部宝宝，也可以只导出某一个宝宝的档案、记录、里程碑、疫苗与图片。导入时按 id 合并，可选跳过或覆盖已有。</p>
             <div className="field">
               <span className="field-label" id="exportScopeLbl">
                 导出范围
@@ -1734,17 +1756,19 @@ export default function DesktopPage() {
           <section className="card action-card">
             <h3 className="sec-title">
               <Icon name="upload" size="20px" />
-              导入
+              导入（导出包 / 备份包）
             </h3>
             <div className="inline-note inline-note--blue">
               <span>
                 <Icon name="cloud" size="16px" />
               </span>
-              <span>导入前会自动做一次全量备份（占用 3 份保留名额）；按 id 合并：包里 id 本机没有就新增，已存在则按下面策略处理。</span>
+              <span>
+                两种 zip 都能导入：<b>导出迁移包</b>按 id 合并（不存在的新增，已存在按下面策略）；<b>全量备份包</b>整库覆盖恢复（等价于「恢复」，恢复前同样自动备份当前数据）。导入前都会自动做一次全量备份（占用 3 份保留名额）。
+              </span>
             </div>
             <div className="field">
               <span className="field-label" id="conflictLbl">
-                遇到已有记录时的冲突策略
+                冲突策略（仅对导出迁移包生效，备份包始终整库恢复）
               </span>
               <div className="chip-row od-cluster" role="radiogroup" aria-labelledby="conflictLbl" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <button type="button" className="chip chip--touch" role="radio" id="dgSkip" aria-pressed={importStrategy === 'skip'} onClick={() => setImportStrategy('skip')}>
@@ -1783,13 +1807,16 @@ export default function DesktopPage() {
               <span className="backup-item__text">
                 <span className="backup-item__name">{importFile ? importFile.name : '还没有选择数据包'}</span>
                 <span className="backup-item__meta">
-                  {importFile ? formatSize(importFile.size) + ' · 本应用导出的 zip（manifest + data + media）' : '请选择由本应用“导出”生成的 zip 文件'}
+                  {importFile ? formatSize(importFile.size) + ' · 自动识别格式：导出迁移包 / 全量备份包' : '请选择由本应用“导出”生成的迁移包，或“全量备份”生成的备份包'}
                 </span>
               </span>
               <button type="button" className="btn btn--sm" id="importPick" onClick={() => importFileRef.current?.click()}>
                 {importFile ? '重新选择' : '选择 zip'}
               </button>
             </div>
+            <p className="card-sub" style={{ margin: 0 }}>
+              备份包文件名里带备份时间（如 <code>backup-2026-12-20_00-15-30.zip</code>），一般不需要手动挑选——也可以直接在上面的「备份列表」里点「恢复」。
+            </p>
             <div className="progress" id="impProg" hidden={importProg === null}>
               <div className="progress__bar progress__bar--blue" id="impBar" style={{ width: (importProg ?? 0) + '%' }} />
             </div>
@@ -1823,6 +1850,73 @@ export default function DesktopPage() {
             </div>
           </section>
         </div>
+        <section className="card action-card" id="backupSection">
+          <div className="sec-head" style={{ margin: 0 }}>
+            <h3 className="sec-title">
+              <Icon name="cloud" size="20px" />
+              全量备份
+              <span className={'badge ' + (backups.length ? 'badge--m' : 'badge--y')}>{backups.length ? '正常' : '未备份'}</span>
+            </h3>
+            <div className="sec-head__right">
+              <span className="card-sub">每日 03:00 自动 · 保留最近 3 份 · 更旧的自动清理</span>
+              <button type="button" className="btn btn--primary btn--sm" id="backupNow" disabled={backupRunning || restoring} onClick={runBackup}>
+                {backupRunning ? (
+                  <span className="spin" style={{ display: 'inline-flex' }}>
+                    <Icon name="refresh" size="16px" />
+                  </span>
+                ) : (
+                  <Icon name="cloud" size="16px" />
+                )}
+                {backupRunning ? '正在备份…' : '立即备份'}
+              </button>
+            </div>
+          </div>
+          <p className="card-sub" style={{ margin: 0 }}>
+            备份是整库全量快照：SQLite 数据库 + 全部上传图片 + manifest，文件名包含备份时间（<code>backup-年-月-日_时-分-秒.zip</code>）。可下载留存、从这里恢复，或删除；备份 zip 也可以直接在上方「导入」里选择并整库恢复。恢复前会自动把当前数据再备份一份。
+          </p>
+          <div className="backup-meta">
+            <span>{backups.length ? `已保留 ${backups.length} / 3 份` : '保留最近 3 份'}</span>
+            <span>{backups[0] ? `最近备份：${backups[0].name}（${backups[0].createdAt} · ${backups[0].note} · ${formatSize(backups[0].size)}）` : '还没有备份，点右上角「立即备份」生成第一份'}</span>
+          </div>
+          <div className="progress">
+            <div className="progress__bar" style={{ width: backups.length ? Math.round((backups.length / 3) * 100) + '%' : '10%' }} />
+          </div>
+          {backups.length ? (
+            <div className="backup-list" id="backupList">
+              {backups.map((b, i) => (
+                <div key={b.name} className="backup-item backup-item--full" data-backup={b.name}>
+                  <span className="backup-item__ico">
+                    <Icon name="cloud" size="18px" />
+                  </span>
+                  <span className="backup-item__text">
+                    <span className="backup-item__name">
+                      {b.name} {i === 0 ? <span className="badge badge--m">最新</span> : null}
+                    </span>
+                    <span className="backup-item__meta">
+                      备份时间 {b.createdAt} · {b.note} · {formatSize(b.size)}
+                    </span>
+                  </span>
+                  <span className="backup-item__actions">
+                    <a className="btn btn--sm" href={'/api/backups/' + encodeURIComponent(b.name)} download>
+                      <Icon name="download" size="15px" />
+                      下载
+                    </a>
+                    <button type="button" className="btn btn--sm" disabled={restoring || backupRunning} onClick={() => setConfirm({ kind: 'restore', name: b.name })}>
+                      <Icon name="refresh" size="15px" />
+                      恢复
+                    </button>
+                    <button type="button" className="btn btn--sm btn--danger" disabled={restoring || backupRunning} onClick={() => setConfirm({ kind: 'delete-backup', name: b.name })}>
+                      <Icon name="trash" size="15px" />
+                      删除
+                    </button>
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="card-sub" style={{ margin: 0 }}>还没有备份。点「立即备份」生成第一份；之后每天 03:00 会自动备份，旧的自动清理。</p>
+          )}
+        </section>
         <div className="cols-3">
           <div className="card stat-tile">
             <span className="stat-tile__v od-num">
@@ -1840,7 +1934,7 @@ export default function DesktopPage() {
             <span className="stat-tile__v od-num">
               {backups.length} <small>/ 3 份备份</small>
             </span>
-            <span className="stat-tile__l">每日 03:00 自动 + 手动，只保留最近 3 份</span>
+            <span className="stat-tile__l">每日 03:00 自动 + 手动 · 上方列表可下载 / 恢复 / 删除</span>
           </div>
         </div>
       </>
@@ -1949,91 +2043,6 @@ export default function DesktopPage() {
     );
   };
 
-  /* ---------- 页面：备份状态 ---------- */
-  const renderBackup = () => {
-    const latest = backups[0];
-    return (
-      <>
-        {pageHead('备份状态', '每日 03:00 自动全量备份 · 只保留最近 3 份，更旧的自动删除 · 每份备份 = SQLite 快照 + 全部图片 + manifest')}
-        <div className="cols-236">
-          <section className="card" style={{ display: 'grid', gap: 12, alignContent: 'start' }}>
-            <div className="sec-head" style={{ margin: 0 }}>
-              <h3 className="sec-title">
-                <Icon name="cloud" size="20px" />
-                当前状态
-              </h3>
-              <span className={'badge ' + (latest ? 'badge--m' : 'badge--y')}>{latest ? '正常' : '未备份'}</span>
-            </div>
-            <div className={'status-dot ' + (latest ? 'ok-color' : 'info-color')}>
-              {latest ? `最近备份：${latest.createdAt} · ${latest.name}（${formatSize(latest.size)} · ${latest.note}）` : '还没有备份，建议立即备份一次。'}
-            </div>
-            <div className="progress">
-              <div className="progress__bar" style={{ width: '100%' }} />
-            </div>
-            <div className="backup-meta">
-              <span>{backups.length ? `已保留 ${backups.length} / 3 份，更旧的自动清理` : '保留最近 3 份'}</span>
-              <span>每日 03:00</span>
-            </div>
-            <div className="od-cluster" style={{ '--od-gap': '10px' } as CSSProperties}>
-              <button type="button" className="btn btn--primary" id="backupNow" disabled={backupRunning || restoring} onClick={runBackup}>
-                {backupRunning ? (
-                  <span className="spin" style={{ display: 'inline-flex' }}>
-                    <Icon name="refresh" size="18px" />
-                  </span>
-                ) : (
-                  <Icon name="cloud" size="18px" />
-                )}
-                {backupRunning ? '正在备份…' : '立即备份'}
-              </button>
-            </div>
-            <p className="card-sub">
-              备份文件保存在数据卷的 backups 目录（容器内为 <code>/app/data/backups</code>）。恢复时会先把当前数据自动快照一份（占用 3 份保留名额），再全量替换数据库与图片目录。
-            </p>
-          </section>
-          <section className="card">
-            <div className="sec-head">
-              <h3 className="sec-title">
-                <Icon name="history" size="20px" />
-                备份列表
-              </h3>
-              <span className="badge badge--muted">最多 3 份</span>
-            </div>
-            {backups.length ? (
-              <div className="backup-list">
-                {backups.map((b, i) => (
-                  <div key={b.name} className="backup-item backup-item--full">
-                    <span className="backup-item__ico">
-                      <Icon name="cloud" size="18px" />
-                    </span>
-                    <span className="backup-item__text">
-                      <span className="backup-item__name">
-                        {b.name} {i === 0 ? <span className="badge badge--m">最新</span> : null}
-                      </span>
-                      <span className="backup-item__meta">
-                        {b.createdAt} · {b.note} · {formatSize(b.size)}
-                      </span>
-                    </span>
-                    <span className="backup-item__actions">
-                      <a className="btn btn--sm" href={'/api/backups/' + encodeURIComponent(b.name)} download>
-                        <Icon name="download" size="15px" />
-                        下载
-                      </a>
-                      <button type="button" className="btn btn--sm btn--danger" disabled={restoring} onClick={() => setConfirm({ kind: 'restore', name: b.name })}>
-                        恢复
-                      </button>
-                    </span>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="card-sub">还没有备份。点左侧“立即备份”生成第一份备份；之后每天 03:00 会自动备份。</p>
-            )}
-          </section>
-        </div>
-      </>
-    );
-  };
-
   /* ---------- 页面：设置 ---------- */
   const renderSettings = () => {
     if (!settings) return null;
@@ -2137,24 +2146,14 @@ export default function DesktopPage() {
               数据与快捷入口
             </h3>
             <div className="backup-list">
-              <button type="button" className="backup-item" style={{ textAlign: 'left' }} onClick={() => goPage('data')}>
+              <button type="button" className="backup-item" id="setDataBtn" style={{ textAlign: 'left' }} onClick={() => goPage('data')}>
                 <span className="backup-item__ico tone-b" style={{ background: 'var(--blue-soft)', color: 'var(--blue-ink)' }}>
                   <Icon name="file" size="18px" />
                 </span>
                 <span className="backup-item__text">
-                  <span className="backup-item__name">导入 / 导出</span>
-                  <span className="backup-item__meta">zip 含 manifest、数据、媒体；可按宝宝导出，导入前自动备份</span>
-                </span>
-                <Icon name="chevron-right" size="18px" />
-              </button>
-              <button type="button" className="backup-item" style={{ textAlign: 'left' }} onClick={() => goPage('backup')}>
-                <span className="backup-item__ico">
-                  <Icon name="cloud" size="18px" />
-                </span>
-                <span className="backup-item__text">
-                  <span className="backup-item__name">备份状态</span>
+                  <span className="backup-item__name">数据管理（导出 / 导入 / 备份）</span>
                   <span className="backup-item__meta">
-                    {latestBackup ? `最近备份 ${latestBackup.createdAt} · 已保留 ${backups.length} / 3 份` : '还没有备份 · 每日 03:00 自动备份'}
+                    {latestBackup ? `最近备份 ${latestBackup.name} · 已保留 ${backups.length} / 3 份 · 可下载 / 恢复 / 删除` : '导出迁移包、导入迁移包或备份包、立即备份 · 每日 03:00 自动备份'}
                   </span>
                 </span>
                 <Icon name="chevron-right" size="18px" />
@@ -2221,7 +2220,7 @@ export default function DesktopPage() {
   const confirmIsMs = !!confirmRec && confirmRec.type === 'milestone' && !!confirmRec.itemId;
   const confirmRecIsTooth = !!confirmRec && confirmRec.type === 'tooth';
   const confirmVac = confirm?.kind === 'delete-vaccine' ? (babyDetail?.vaccines || []).find((v) => v.id === confirm.id) : undefined;
-  const confirmBackup = confirm?.kind === 'restore' ? backups.find((b) => b.name === confirm.name) : undefined;
+  const confirmBackup = confirm?.kind === 'restore' || confirm?.kind === 'delete-backup' ? backups.find((b) => b.name === confirm.name) : undefined;
   let confirmTitle: ReactNode = '请确认';
   let confirmBody: ReactNode = null;
   let confirmFoot: ReactNode = null;
@@ -2326,6 +2325,43 @@ export default function DesktopPage() {
         </button>
       </>
     );
+  } else if (confirm?.kind === 'delete-backup') {
+    const bname = confirm.name;
+    confirmTitle = '删除这份备份？';
+    confirmBody = (
+      <>
+        {confirmBackup ? (
+          <div className="backup-item">
+            <span className="backup-item__ico">
+              <Icon name="cloud" size="18px" />
+            </span>
+            <span className="backup-item__text">
+              <span className="backup-item__name">{confirmBackup.name}</span>
+              <span className="backup-item__meta">
+                备份时间 {confirmBackup.createdAt} · {confirmBackup.note} · {formatSize(confirmBackup.size)}
+              </span>
+            </span>
+          </div>
+        ) : null}
+        <div className="inline-note">
+          <span>
+            <Icon name="alert" size="16px" />
+          </span>
+          <span>删除后这份备份 zip 与元数据会从磁盘移除，无法再下载或恢复（不影响当前正在使用的数据；之后每天 03:00 仍会自动备份）。</span>
+        </div>
+      </>
+    );
+    confirmFoot = (
+      <>
+        <button type="button" className="btn btn--ghost" onClick={() => setConfirm(null)}>
+          取消
+        </button>
+        <button type="button" className="btn btn--danger" id="cfConfirm" onClick={() => deleteBackup(bname)}>
+          <Icon name="trash" size="17px" />
+          确认删除
+        </button>
+      </>
+    );
   } else if (confirm?.kind === 'import') {
     confirmTitle = '确认导入这份数据？';
     confirmBody = (
@@ -2336,7 +2372,7 @@ export default function DesktopPage() {
           </span>
           <span className="backup-item__text">
             <span className="backup-item__name">{importFile?.name || '数据包'}</span>
-            <span className="backup-item__meta">{importFile ? formatSize(importFile.size) + ' · 按 id 合并：不存在的新增，已存在的按下面策略处理' : ''}</span>
+            <span className="backup-item__meta">{importFile ? formatSize(importFile.size) + ' · 服务器会自动识别：导出迁移包按 id 合并，全量备份包整库恢复' : ''}</span>
           </span>
         </div>
         <div className="inline-note inline-note--blue">
@@ -2344,7 +2380,7 @@ export default function DesktopPage() {
             <Icon name="cloud" size="16px" />
           </span>
           <span>
-            <b>导入前会自动备份当前数据</b>，如果导入出错可以恢复。
+            <b>导入前会自动备份当前数据</b>，如果导入出错可以恢复。若选择的是上传的<b>全量备份包</b>，会整库覆盖恢复，下面的冲突策略不生效。
           </span>
         </div>
         <div className="field">
@@ -2460,7 +2496,6 @@ export default function DesktopPage() {
   else if (page === 'vaccines') content = renderVaccines();
   else if (page === 'data') content = renderData();
   else if (page === 'audit') content = renderAudit();
-  else if (page === 'backup') content = renderBackup();
   else if (page === 'settings') content = renderSettings();
   else content = renderProfile();
 

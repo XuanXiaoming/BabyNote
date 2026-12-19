@@ -17,7 +17,7 @@ export async function POST(req: Request) {
     }
     const strategy = str(form.get('strategy')) === 'overwrite' ? 'overwrite' : 'skip';
     const bytes = new Uint8Array(await file.arrayBuffer());
-    const result = importData(bytes, strategy, auditCtxFromRequest(req));
+    const result = importData(bytes, strategy, auditCtxFromRequest(req), file.name || '');
     return json(result);
   } catch (e) {
     return fail(e);

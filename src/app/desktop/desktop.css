@@ -81,7 +81,7 @@
 .ms-mini__date { font-family: var(--font-num); font-size: 12.5px; font-weight: 700; color: var(--ink-2); }
 
 /* 里程碑网格 */
-.ms-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.ms-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 16px; }
 .ms-tile { padding: 10px; display: grid; gap: 8px; text-align: left; width: 100%; transition: transform var(--dur-base) var(--ease-spring), box-shadow var(--dur-fast); }
 button.ms-tile:active { transform: translate(2px, 3px) scale(.99); }
 .ms-tile__body { padding: 2px 4px 4px; display: grid; gap: 4px; }
@@ -227,7 +227,6 @@ dialog::backdrop { background: rgba(20, 16, 10, .48); }
 @media (max-width: 1180px) {
   .tl-row { grid-template-columns: 56px 112px minmax(0, 1fr) auto; }
   .tl-row__media { display: none; }
-  .ms-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 1024px) {
   .layout { grid-template-columns: 74px minmax(0, 1fr); }
@@ -245,7 +244,8 @@ dialog::backdrop { background: rgba(20, 16, 10, .48); }
   .nav-item { flex: none; }
   .topbar { padding: 10px 16px; }
   .content { padding: 16px 16px 48px; }
-  .cols-2, .tl-cards, .ms-grid, .detail-split { grid-template-columns: 1fr; }
+  .cols-2, .tl-cards, .detail-split { grid-template-columns: 1fr; }
+  .ms-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .hero-baby { grid-template-columns: auto minmax(0, 1fr); }
   .hero-baby > .btn { grid-column: 1 / -1; }
 }

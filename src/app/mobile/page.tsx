@@ -1496,46 +1496,6 @@ export default function MobilePage() {
                   备份与数据
                 </div>
                 <div className="card set-group">
-                  <div className="set-row set-row--col">
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                      <span className="set-ico tone-m">
-                        <Icon name="cloud" size="20px" />
-                      </span>
-                      <div className="set-row__text">
-                        <span className="set-row__title">
-                          备份状态 <span className={'badge ' + (backups[0] ? 'badge--m' : 'badge--y')}>{backups[0] ? '正常' : '未备份'}</span>
-                        </span>
-                        <span className="set-row__sub">
-                          {backups[0] ? `最近备份：${backups[0].createdAt} · 已保留 ${backups.length} / 3 份，旧备份自动清理` : '还没有备份 · 每日 03:00 自动备份，保留最近 3 份'}
-                        </span>
-                      </div>
-                    </div>
-                    <div className="backup-strip">
-                      <div className="progress">
-                        <div className="progress__bar" style={{ width: backups[0] ? '100%' : '12%' }} />
-                      </div>
-                      <div className="backup-meta">
-                        <span>每日 03:00 自动 · 保留 3 份</span>
-                        <button type="button" className="link-btn" id="mobileBackupNow" disabled={backupRunning} onClick={runBackup}>
-                          {backupRunning ? '正在备份…' : '立即备份'}
-                        </button>
-                      </div>
-                    </div>
-                    {backups.length ? (
-                      <div className="backup-strip">
-                        {backups.map((b) => (
-                          <div key={b.name} className="backup-meta" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
-                            <span className="od-truncate" style={{ maxWidth: 200 }}>
-                              {b.name}
-                            </span>
-                            <a className="link-btn" href={'/api/backups/' + encodeURIComponent(b.name)} download>
-                              下载
-                            </a>
-                          </div>
-                        ))}
-                      </div>
-                    ) : null}
-                  </div>
                   <button
                     type="button"
                     className="set-row"
@@ -1544,11 +1504,18 @@ export default function MobilePage() {
                     onClick={() => openLayer('dataLayer')}
                   >
                     <span className="set-ico tone-b">
-                      <Icon name="file" size="20px" />
+                      <Icon name="cloud" size="20px" />
                     </span>
                     <span className="set-row__text">
-                      <span className="set-row__title">导入 / 导出</span>
-                      <span className="set-row__sub">zip 含 manifest、数据、图片；可按宝宝导出，导入前自动备份</span>
+                      <span className="set-row__title">
+                        数据管理与备份{' '}
+                        <span className={'badge ' + (backups.length ? 'badge--m' : 'badge--y')}>{backups.length ? '备份正常' : '未备份'}</span>
+                      </span>
+                      <span className="set-row__sub">
+                        {backups.length
+                          ? `最近备份 ${backups[0].name} · 已保留 ${backups.length} / 3 份 · 导出 / 导入 / 恢复 / 删除`
+                          : '导出迁移包、导入迁移包或备份包、立即备份 · 每日 03:00 自动全量备份'}
+                      </span>
                     </span>
                     <span className="set-go">
                       <Icon name="chevron-right" size="20px" />
@@ -1873,6 +1840,7 @@ export default function MobilePage() {
             <DataLayer
               babies={babiesList}
               activeBabyId={baby?.id}
+              backups={backups}
               onClose={() => closeLayer('dataLayer')}
               onDataChanged={async () => {
                 await refresh();

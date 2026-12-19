@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { all, get, mediaDir, mediaPath, run, stampStr, todayStr, tx, uid, writeAudit, type AuditCtx } from './db';
-import { createBackup } from './backup';
+import { createBackup, restoreFromEntries } from './backup';
 import { mediaUrl } from './state';
 
 /* ============================================================
@@ -89,6 +89,9 @@ export function buildExportData(scope: string): { fileName: string; bytes: Uint8
 }
 
 export interface ImportResult {
+  /** export = 导出迁移包（按 id 合并）；backup = 全量备份包（整库恢复） */
+  kind: 'export' | 'backup';
+  restored?: boolean;
   added: number;
   skipped: number;
   overwritten: number;
@@ -98,25 +101,46 @@ export interface ImportResult {
 }
 
 /** 导入导出 zip：保留原 id，按 id 合并；已存在时按 skip / overwrite 处理；导入前自动备份 */
-export function importData(zipBytes: Uint8Array, strategy: 'skip' | 'overwrite', ctx: AuditCtx): ImportResult {
+export function importData(zipBytes: Uint8Array, strategy: 'skip' | 'overwrite', ctx: AuditCtx, fileName = ''): ImportResult {
   let entries: ZipFiles;
   try {
     entries = unzipSync(zipBytes) as ZipFiles;
   } catch {
-    throw new Error('无法解析 zip 文件，请确认是本应用导出的数据包');
+    throw new Error('无法解析 zip 文件，请确认是本应用导出的数据包或备份包');
   }
   const manifestRaw = entries['manifest.json'];
-  const dataRaw = entries['data.json'];
-  if (!manifestRaw || !dataRaw) throw new Error('zip 内缺少 manifest.json 或 data.json');
-  let manifest: { format?: string; scopeName?: string };
-  let data: { format?: string; tables?: Record<string, Record<string, unknown>[]> };
+  if (!manifestRaw) throw new Error('zip 内缺少 manifest.json');
+  let manifest: { format?: string; scopeName?: string; createdAt?: string; note?: string };
   try {
     manifest = JSON.parse(strFromU8(manifestRaw));
+  } catch {
+    throw new Error('数据包内容不是合法的 JSON');
+  }
+  /* 全量备份包（app.db + media/）：整库恢复；恢复前自动备份当前数据 */
+  if (manifest.format === 'baby-growth-diary-backup') {
+    const label = fileName || ('备份 ' + (manifest.createdAt || ''));
+    const r = restoreFromEntries(entries, manifest, label, ctx);
+    return {
+      kind: 'backup',
+      restored: true,
+      added: 0,
+      skipped: 0,
+      overwritten: 0,
+      perTable: {},
+      preBackup: r.preBackup,
+      scopeName: '全量备份' + (manifest.createdAt ? '（' + manifest.createdAt + '）' : ''),
+    };
+  }
+  /* 导出迁移包（manifest + data.json + media/）：按 id 合并 */
+  const dataRaw = entries['data.json'];
+  if (!dataRaw) throw new Error('zip 内缺少 data.json（既不是导出迁移包，也不是全量备份包）');
+  let data: { format?: string; tables?: Record<string, Record<string, unknown>[]> };
+  try {
     data = JSON.parse(strFromU8(dataRaw));
   } catch {
     throw new Error('数据包内容不是合法的 JSON');
   }
-  if (manifest.format !== EXPORT_FORMAT || data.format !== EXPORT_FORMAT) throw new Error('不是宝宝成长记导出的数据包');
+  if (manifest.format !== EXPORT_FORMAT || data.format !== EXPORT_FORMAT) throw new Error('不是宝宝成长记导出的数据包或备份包');
   const src = data.tables || {};
 
   const pre = createBackup('导入前自动备份');
@@ -190,7 +214,7 @@ export function importData(zipBytes: Uint8Array, strategy: 'skip' | 'overwrite',
     `导入「${manifest.scopeName || '数据包'}」：新增 ${added} 条、覆盖 ${overwritten} 条、跳过 ${skipped} 条 · 冲突策略：${strategyText}`,
     '导入',
   );
-  return { added, skipped, overwritten, perTable, preBackup: pre.name, scopeName: manifest.scopeName || '数据包' };
+  return { kind: 'export', added, skipped, overwritten, perTable, preBackup: pre.name, scopeName: manifest.scopeName || '数据包' };
 }
 
 export { mediaUrl, uid };

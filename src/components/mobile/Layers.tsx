@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Art, Icon, Mascot } from '../Icon';
 import { UploadFileCard, type UploadView } from './FormLayer';
-import { api, downloadBlob, errMsg, fileNameFromDisposition } from '@/lib/client-api';
+import { api, apiDelete, apiPost, downloadBlob, errMsg, fileNameFromDisposition } from '@/lib/client-api';
 import { processAndUploadPhoto } from '@/lib/upload-client';
 import { downloadCardPng } from '@/lib/share-png';
 import {
@@ -25,7 +25,7 @@ import {
   type ToastKind,
   type VaccineItem,
 } from '@/lib/data';
-import type { ApiBabyProfile } from '@/lib/api-types';
+import type { ApiBackup, ApiBabyProfile } from '@/lib/api-types';
 import type { MobileBaby } from './types';
 
 function formatSize(bytes: number): string {
@@ -41,12 +41,14 @@ function formatSize(bytes: number): string {
 export function DataLayer({
   babies,
   activeBabyId,
+  backups,
   onClose,
   onDataChanged,
   toast,
 }: {
   babies: ApiBabyProfile[];
   activeBabyId?: string;
+  backups: ApiBackup[];
   onClose: () => void;
   onDataChanged: () => Promise<void> | void;
   toast: (msg: string, kind?: ToastKind) => void;
@@ -61,11 +63,56 @@ export function DataLayer({
   const [importFile, setImportFile] = useState<File | null>(null);
   const [impProg, setImpProg] = useState(12);
   const [impStatus, setImpStatus] = useState('正在上传数据包…');
-  const [result, setResult] = useState<{ added: number; skipped: number; overwritten: number; preBackup: string; scopeName: string } | null>(null);
+  const [result, setResult] = useState<{ kind?: 'export' | 'backup'; restored?: boolean; added: number; skipped: number; overwritten: number; preBackup: string; scopeName: string } | null>(null);
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [rowBusy, setRowBusy] = useState<string | null>(null);
+  const [confirmAct, setConfirmAct] = useState<{ name: string; kind: 'restore' | 'delete' } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const effScope = exportScope === 'all' || !babies.some((b) => b.id === exportScope) ? 'all' : exportScope;
   const scopeName = effScope === 'all' ? '全部宝宝（' + babies.length + ' 位）' : (babies.find((b) => b.id === effScope)?.name || '');
+
+  const runBackup = async () => {
+    if (backupBusy) return;
+    setBackupBusy(true);
+    try {
+      const r = await apiPost<{ backup: { name: string } }>('/api/backups', { note: '手动备份' });
+      toast('备份成功：' + r.backup.name + '（保留最近 3 份）', 'ok');
+      await onDataChanged();
+    } catch (e) {
+      toast(errMsg(e), 'err');
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const doRestore = async (name: string) => {
+    setConfirmAct(null);
+    setRowBusy(name);
+    try {
+      await apiPost('/api/restore', { name });
+      toast('已从 ' + name + ' 恢复，恢复前已自动备份当前数据', 'ok');
+      await onDataChanged();
+    } catch (e) {
+      toast(errMsg(e), 'err');
+    } finally {
+      setRowBusy(null);
+    }
+  };
+
+  const doDelete = async (name: string) => {
+    setConfirmAct(null);
+    setRowBusy(name);
+    try {
+      await apiDelete('/api/backups/' + encodeURIComponent(name));
+      toast('已删除备份 ' + name, 'info');
+      await onDataChanged();
+    } catch (e) {
+      toast(errMsg(e), 'err');
+    } finally {
+      setRowBusy(null);
+    }
+  };
 
   const runExport = async () => {
     if (exporting) return;
@@ -115,7 +162,7 @@ export function DataLayer({
     const timer = window.setInterval(() => {
       p = Math.min(90, p + 8);
       setImpProg(p);
-      setImpStatus(p < 40 ? '第 1 步：导入前自动备份当前数据…' : p < 70 ? '第 2 步：按 id 合并数据（' + (strategy === 'overwrite' ? '覆盖已有' : '跳过已有') + '）…' : '第 3 步：写入图片并校验…');
+      setImpStatus(p < 40 ? '第 1 步：导入前自动备份当前数据…' : p < 70 ? '第 2 步：识别格式并写入数据（导出包按 id 合并 / 备份包整库恢复）…' : '第 3 步：写入图片并校验…');
     }, 260);
     (async () => {
       try {
@@ -123,7 +170,7 @@ export function DataLayer({
         const form = new FormData();
         form.append('file', importFile, importFile.name);
         form.append('strategy', strategy);
-        const r = await api<{ added: number; skipped: number; overwritten: number; preBackup: string; scopeName: string }>('/api/import', { method: 'POST', body: form });
+        const r = await api<{ kind?: 'export' | 'backup'; restored?: boolean; added: number; skipped: number; overwritten: number; preBackup: string; scopeName: string }>('/api/import', { method: 'POST', body: form });
         window.clearInterval(timer);
         setImpProg(100);
         setResult(r);
@@ -145,9 +192,85 @@ export function DataLayer({
   if (step === 'idle') {
     body = (
       <>
+        <div className="card card--flat" style={{ display: 'grid', gap: 10 }} id="mobileBackupCard">
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <b className="card-title">全量备份</b>
+            <span className={'badge ' + (backups.length ? 'badge--m' : 'badge--y')}>{backups.length ? '正常' : '未备份'}</span>
+          </div>
+          <p className="card-sub">
+            每日 03:00 自动整库备份（SQLite 数据库 + 全部图片），保留最近 3 份，文件名带备份时间。可下载、恢复或删除；备份 zip 也可以在下方「导入」里整库恢复。
+          </p>
+          <button type="button" className="btn btn--primary btn--block" id="mobileBackupNow" disabled={backupBusy || !!rowBusy} onClick={runBackup}>
+            {backupBusy ? (
+              <span className="spin" style={{ display: 'inline-flex' }}>
+                <Icon name="refresh" size="18px" />
+              </span>
+            ) : (
+              <Icon name="cloud" size="18px" />
+            )}
+            {backupBusy ? '正在备份…' : '立即备份'}
+          </button>
+          {backups.length ? (
+            backups.map((b, i) => (
+              <div key={b.name} className="backup-item backup-item--full" data-backup={b.name} style={{ flexDirection: 'column', alignItems: 'stretch', gap: 6 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <span className="backup-item__ico">
+                    <Icon name="cloud" size="18px" />
+                  </span>
+                  <span className="backup-item__text">
+                    <span className="backup-item__name" style={{ overflowWrap: 'anywhere' }}>
+                      {b.name} {i === 0 ? <span className="badge badge--m">最新</span> : null}
+                    </span>
+                    <span className="backup-item__meta">
+                      备份时间 {b.createdAt} · {b.note} · {formatSize(b.size)}
+                    </span>
+                  </span>
+                </div>
+                {confirmAct && confirmAct.name === b.name ? (
+                  <div className="inline-note" style={{ alignItems: 'center' }}>
+                    <span>
+                      <Icon name="alert" size="16px" />
+                    </span>
+                    <span className="od-fill">{confirmAct.kind === 'delete' ? '删除后无法下载或恢复，确定？' : '会用这份备份整库覆盖当前数据（恢复前先自动备份当前数据），确定？'}</span>
+                    <button
+                      type="button"
+                      className={'btn btn--sm ' + (confirmAct.kind === 'delete' ? 'btn--danger' : 'btn--primary')}
+                      disabled={rowBusy === b.name}
+                      onClick={() => (confirmAct.kind === 'delete' ? doDelete(b.name) : doRestore(b.name))}
+                    >
+                      {rowBusy === b.name ? '处理中…' : '确认'}
+                    </button>
+                    <button type="button" className="btn btn--sm btn--ghost" disabled={rowBusy === b.name} onClick={() => setConfirmAct(null)}>
+                      取消
+                    </button>
+                  </div>
+                ) : (
+                  <div className="od-cluster" style={{ '--od-gap': '6px', justifyContent: 'flex-end' } as CSSProperties}>
+                    <a className="btn btn--sm" href={'/api/backups/' + encodeURIComponent(b.name)} download>
+                      <Icon name="download" size="15px" />
+                      下载
+                    </a>
+                    <button type="button" className="btn btn--sm" disabled={!!rowBusy || backupBusy} onClick={() => setConfirmAct({ name: b.name, kind: 'restore' })}>
+                      <Icon name="refresh" size="15px" />
+                      恢复
+                    </button>
+                    <button type="button" className="btn btn--sm btn--danger" disabled={!!rowBusy || backupBusy} onClick={() => setConfirmAct({ name: b.name, kind: 'delete' })}>
+                      <Icon name="trash" size="15px" />
+                      删除
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))
+          ) : (
+            <p className="card-sub" style={{ margin: 0 }}>
+              还没有备份，点「立即备份」生成第一份。
+            </p>
+          )}
+        </div>
         <div className="card card--flat" style={{ display: 'grid', gap: 10 }}>
-          <b className="card-title">导出</b>
-          <p className="card-sub">zip = manifest.json + data.json + media/（全部上传的图片）。可以导出全部宝宝，也可以只导出某一个宝宝。</p>
+          <b className="card-title">导出（数据迁移包）</b>
+          <p className="card-sub">zip = manifest.json + data.json + media/（全部上传的图片）。用于迁移或合并到另一台设备，可以导出全部宝宝或只导出某一个宝宝。</p>
           <div className="field">
             <span className="field-label" id="exportScopeLabel">
               导出范围
@@ -195,11 +318,13 @@ export function DataLayer({
           </div>
         </div>
         <div className="card card--flat" style={{ display: 'grid', gap: 10 }}>
-          <b className="card-title">导入</b>
-          <p className="card-sub">导入前会自动备份当前数据；按 id 合并：本机没有的新增，已存在的按下面策略处理。</p>
+          <b className="card-title">导入（导出包 / 备份包）</b>
+          <p className="card-sub">
+            两种 zip 都能导入：<b>导出迁移包</b>按 id 合并（本机没有的新增，已存在的按下面策略）；<b>全量备份包</b>整库覆盖恢复。导入前都会自动备份当前数据。
+          </p>
           <div className="field">
             <span className="field-label" id="conflictLabel">
-              冲突策略
+              冲突策略（仅对导出迁移包生效，备份包始终整库恢复）
             </span>
             <div className="chip-row" role="radiogroup" aria-labelledby="conflictLabel">
               <button type="button" className="chip chip--touch" role="radio" aria-pressed={strategy === 'skip'} onClick={() => setStrategy('skip')}>
@@ -235,7 +360,7 @@ export function DataLayer({
             </span>
             <span className="backup-item__text">
               <span className="backup-item__name">{importFile ? importFile.name : '还没有选择数据包'}</span>
-              <span className="backup-item__meta">{importFile ? formatSize(importFile.size) + ' · 本应用导出的 zip' : '请选择由本应用“导出”生成的 zip 文件'}</span>
+              <span className="backup-item__meta">{importFile ? formatSize(importFile.size) + ' · 自动识别：导出迁移包 / 全量备份包' : '请选择由“导出”生成的迁移包，或“全量备份”生成的备份包'}</span>
             </span>
             <button type="button" className="btn btn--sm" id="mobileImportPick" onClick={() => fileRef.current?.click()}>
               {importFile ? '重新选择' : '选择 zip'}
@@ -280,16 +405,17 @@ export function DataLayer({
     );
   } else {
     const overwrite = strategy === 'overwrite';
+    const isBackup = result?.kind === 'backup' || !!result?.restored;
     body = (
       <div className="card card--tint-y" style={{ display: 'grid', gap: 8, justifyItems: 'start' }}>
         <span className="badge badge--m">
-          <Icon name="check" size="13px" /> 导入完成
+          <Icon name="check" size="13px" /> {isBackup ? '已从备份整库恢复' : '导入完成'}
         </span>
-        <b className="card-title">
-          {result ? `新增 ${result.added} 条、覆盖 ${result.overwritten} 条、跳过 ${result.skipped} 条` : '导入完成'}
-        </b>
+        <b className="card-title">{isBackup ? `来源：${result?.scopeName || '全量备份包'}` : result ? `新增 ${result.added} 条、覆盖 ${result.overwritten} 条、跳过 ${result.skipped} 条` : '导入完成'}</b>
         <p className="card-sub">
-          来源：{result?.scopeName || '数据包'} · 冲突策略：{overwrite ? '覆盖已有' : '跳过已有'} · 导入前自动备份：{result?.preBackup || '已生成'} · 审计日志来源标记为“导入”。
+          {isBackup
+            ? `恢复前自动备份：${result?.preBackup || '已生成'}（可在「全量备份」列表里切回）· 审计日志已记录本次恢复。`
+            : `来源：${result?.scopeName || '数据包'} · 冲突策略：${overwrite ? '覆盖已有' : '跳过已有'} · 导入前自动备份：${result?.preBackup || '已生成'} · 审计日志来源标记为“导入”。`}
         </p>
         <button type="button" className="btn btn--primary btn--sm" id="dataDoneBtn" onClick={onClose}>
           知道了
@@ -303,12 +429,12 @@ export function DataLayer({
       <div className="layer__panel" role="dialog" aria-modal="true" aria-labelledby="dataTitle">
         <div className="sheet-handle" />
         <div className="sheet-head">
-          <h3 id="dataTitle">导入 / 导出</h3>
+          <h3 id="dataTitle">数据管理与备份</h3>
           <button type="button" className="icon-btn icon-btn--plain" aria-label="关闭" onClick={onClose}>
             <Icon name="close" size="22px" />
           </button>
         </div>
-        <div className="sheet-body" id="dataBody">
+        <div className="sheet-body" id="dataBody" style={step === 'idle' ? { maxHeight: '64vh', overflowY: 'auto' } : undefined}>
           {body}
         </div>
       </div>
