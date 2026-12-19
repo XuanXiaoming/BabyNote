@@ -267,8 +267,12 @@ dialog::backdrop { background: rgba(20, 16, 10, .48); }
 
 /* ---------- 桌面端：列表区内滚（保留滚动条）、日期工具条、疫苗列表、统计空态 ---------- */
 .content--list { display: flex; flex-direction: column; gap: 14px; height: calc(100vh - 71px); overflow: hidden; align-content: start; }
+/* 列表页：主栏锁定为视口高度，由顶栏 + 列表区自己分配剩余高度，页面本身不再出现第二条外层滚动条 */
+.main--fixed { height: 100vh; height: 100dvh; overflow: hidden; }
+.main--fixed > .topbar { flex: none; }
+.main--fixed > .content--list { flex: 1 1 0; min-height: 0; height: auto; }
 .content--list > .page-head, .content--list > .filters, .content--list > .ms-summary { flex: none; }
-.content--list .list-scroll { flex: 1 1 0; min-height: 0; overflow-y: auto; overflow-x: hidden; padding-right: 6px; scrollbar-width: auto; scrollbar-color: var(--line-soft) transparent; }
+.content--list .list-scroll { flex: 1 1 0; min-height: 0; overflow-y: auto; overflow-x: hidden; padding-right: 6px; padding-bottom: 8px; overscroll-behavior: contain; scrollbar-width: auto; scrollbar-color: var(--line-soft) transparent; }
 .content--list .list-scroll::-webkit-scrollbar { width: 10px; }
 .content--list .list-scroll::-webkit-scrollbar-thumb { background: var(--line-soft); border-radius: 999px; border: 2px solid var(--paper); }
 .content--list .list-scroll::-webkit-scrollbar-track { background: transparent; }

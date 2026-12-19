@@ -2538,7 +2538,17 @@ export default function DesktopPage() {
           </div>
         </aside>
 
-        <div className="main">
+        <div
+          className={'main' + (isListPage ? ' main--fixed' : '')}
+          onWheel={(e) => {
+            /* 列表页只有一个滚动区（.list-scroll）：鼠标在页头 / 工具条 / 右侧空白处滚轮时也转交给列表，避免“滚不动” */
+            if (!isListPage) return;
+            const target = e.target as HTMLElement;
+            if (target.closest && target.closest('.list-scroll')) return;
+            const sc = e.currentTarget.querySelector('.list-scroll') as HTMLElement | null;
+            if (sc && sc.scrollHeight > sc.clientHeight) sc.scrollTop += e.deltaY;
+          }}
+        >
           <header className="topbar">
             <h1 id="pageTitle">{titleText}</h1>
             <div className="topbar__tools">
