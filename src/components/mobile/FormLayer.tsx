@@ -311,10 +311,20 @@ export function FormLayer({ request, baby, onClose, onSaved, onToothDone, onToot
     return attach({ type: 'note', time, title: '备注', detail: content.trim() });
   };
 
-  const saveClick = () => {
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const saveClick = async () => {
+    if (savingRef.current) return;
     const rec = readForm();
     if (!rec) return;
-    onSaved(rec);
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      await onSaved(rec);
+    } finally {
+      savingRef.current = false;
+      if (alive.current) setSaving(false);
+    }
   };
 
   /* ---------- 字段片段 ---------- */
@@ -818,9 +828,9 @@ export function FormLayer({ request, baby, onClose, onSaved, onToothDone, onToot
               完成
             </button>
           ) : (
-            <button type="button" className="btn btn--primary" id="formSave" onClick={saveClick}>
-              <Icon name="check" size="18px" />
-              保存记录
+            <button type="button" className="btn btn--primary" id="formSave" disabled={saving} onClick={saveClick}>
+              {saving ? <span className="spin" style={{ display: 'inline-flex' }}><Icon name="refresh" size="18px" /></span> : <Icon name="check" size="18px" />}
+              {saving ? '正在保存…' : '保存记录'}
             </button>
           )}
         </div>

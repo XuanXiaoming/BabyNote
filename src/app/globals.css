@@ -599,3 +599,20 @@ a { color: var(--blue-ink); }
 .onboarding-card__title { font-size: 22px; font-weight: 700; }
 .onboarding-card .card-sub { max-width: 34ch; line-height: 1.65; }
 .loading-screen { min-height: 60vh; display: grid; place-items: center; padding: 24px 16px; }
+
+/* ---------- 统计区：疫苗接种情况（上次接种 + 即将接种两支，共三条） ---------- */
+.vac-brief { display: grid; gap: 10px; min-width: 0; }
+.vac-brief--desktop { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.vac-brief--mobile { grid-template-columns: 1fr; gap: 8px; }
+.vac-brief__item { display: flex; align-items: flex-start; gap: 10px; min-width: 0; padding: 10px 12px; border: 1.5px solid var(--line-soft); border-radius: var(--r-sm); background: var(--surface); }
+.vac-brief__item--done { background: var(--mint-soft, var(--surface)); border-color: var(--line); }
+.vac-brief__item--next { border-color: var(--line); }
+.vac-brief__item--empty { border-style: dashed; background: var(--surface-2); }
+.vac-brief__ico { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border: 1.5px solid var(--line); border-radius: 12px 14px 13px 15px; }
+.vac-brief__main { min-width: 0; display: grid; gap: 2px; }
+.vac-brief__kicker { font-size: 12px; font-weight: 700; color: var(--ink-2); letter-spacing: .02em; }
+.vac-brief__name { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-weight: 700; font-size: 15px; line-height: 1.4; }
+.vac-brief__sub { display: flex; align-items: center; gap: 4px 6px; flex-wrap: wrap; font-size: 12.5px; color: var(--ink-2); line-height: 1.5; font-weight: 600; }
+.vac-brief__sub .badge { margin-left: 2px; }
+.vac-brief__item--empty .vac-brief__sub { font-weight: 600; }
+@media (max-width: 1024px) { .vac-brief--desktop { grid-template-columns: 1fr; } }

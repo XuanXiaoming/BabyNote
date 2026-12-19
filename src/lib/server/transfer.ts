@@ -133,6 +133,14 @@ export function importData(zipBytes: Uint8Array, strategy: 'skip' | 'overwrite',
         const id = row && row.id != null ? String(row.id) : '';
         if (!id) continue;
         const exists = !!get('SELECT id FROM ' + def.table + ' WHERE id = ?', [id]);
+        /* 里程碑记录唯一：同一个里程碑项目在库里已有记录（不同 id 的旧包）时跳过，避免唯一索引冲突 */
+        if (def.key === 'records' && row.type === 'milestone' && row.ref_id) {
+          const dup = get<{ id: string }>("SELECT id FROM records WHERE type = 'milestone' AND ref_id = ? AND id <> ? LIMIT 1", [String(row.ref_id), id]);
+          if (dup) {
+            stat.skipped++;
+            continue;
+          }
+        }
         const values = def.cols.map((c) => {
           const v = row[c];
           return v === undefined ? null : (v as string | number | null);

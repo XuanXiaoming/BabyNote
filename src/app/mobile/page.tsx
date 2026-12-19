@@ -9,24 +9,28 @@ import { useTheme, type ThemePref } from '@/components/ThemeProvider';
 import { THEME_ICON, THEME_LABEL } from '@/components/ThemeSeg';
 import { AiKeyField } from '@/components/AiKeyField';
 import { BabyProfile } from '@/components/BabyProfile';
+import { VaccineBrief } from '@/components/VaccineBrief';
 import { FormLayer, type FormRequest, type MobileSaveRec } from '@/components/mobile/FormLayer';
 import { AiLayer, type AiDraft } from '@/components/mobile/AiLayer';
-import { AuditLayer, DataLayer, MsManageLayer, RecordDetailLayer, ShareLayer, VaccineLayer, type ShareCardData } from '@/components/mobile/Layers';
+import { AuditLayer, DataLayer, MsManageLayer, RecordDetailLayer, ShareLayer, type ShareCardData } from '@/components/mobile/Layers';
 import type { MobileBaby } from '@/components/mobile/types';
 import { apiDelete, apiGet, apiPatch, apiPost, errMsg } from '@/lib/client-api';
 import { chartRange, computeBabyStats } from '@/lib/stats-client';
 import type { ApiSettings, ApiState } from '@/lib/api-types';
-import { TODAY, TYPES, dateCN, shiftDate, sortVaccines, type Rec, type ToastKind, type VaccineItem } from '@/lib/data';
+import { TODAY, TYPES, TYPE_KEYS, addMonths, dateCN, sortVaccines, vaccineMonthLabel, weekdayCN, type Rec, type RecType, type ToastKind, type VaccineItem } from '@/lib/data';
+import { dateLabelYMD, groupByDate, selectTimelineMobile } from '@/lib/timeline';
+import { useIncrementalLimit } from '@/lib/useIncrementalLimit';
 
-type Screen = 'today' | 'milestones' | 'stats' | 'settings';
+type Screen = 'today' | 'milestones' | 'vaccines' | 'stats' | 'settings';
 
+/* 底栏顺序：记录、里程碑、[+]、疫苗、统计（设置入口移到页面右上角齿轮按钮） */
 const TABS: { key: Screen; icon: string; label: string }[] = [
   { key: 'today', icon: 'today', label: '记录' },
   { key: 'milestones', icon: 'milestone', label: '里程碑' },
 ];
 const TABS_RIGHT: { key: Screen; icon: string; label: string }[] = [
+  { key: 'vaccines', icon: 'vaccine', label: '疫苗' },
   { key: 'stats', icon: 'stats', label: '统计' },
-  { key: 'settings', icon: 'settings', label: '设置' },
 ];
 
 function emptyBaby(today: string): MobileBaby {
@@ -127,13 +131,11 @@ export default function MobilePage() {
     }
   }, [settings]);
 
-  /* 记录页：选中日期（默认当前日期）与时间排序（默认倒序） */
-  const [selectedDate, setSelectedDate] = useState('');
+  /* 记录页：默认显示全部数据；查找工具只做时间与分类查询；排序默认时间倒序 */
+  const [tlQuery, setTlQuery] = useState('');
+  const [tlType, setTlType] = useState<'' | RecType>('');
   const [sortOrder, setSortOrder] = useState<'desc' | 'asc'>('desc');
-  const viewDate = selectedDate || today;
-  useEffect(() => {
-    if (!selectedDate && state) setSelectedDate(state.today);
-  }, [state, selectedDate]);
+  const [vacBusyId, setVacBusyId] = useState<string | null>(null);
 
   const [backupRunning, setBackupRunning] = useState(false);
   const [statsRefreshing, setStatsRefreshing] = useState(false);
@@ -164,6 +166,9 @@ export default function MobilePage() {
   const dialogSeq = useRef(0);
   const contentRef = useRef<HTMLElement>(null);
   const deviceInputRef = useRef<HTMLInputElement>(null);
+  const tlList = useMemo(() => selectTimelineMobile(records, tlQuery, tlType, sortOrder, today), [records, tlQuery, tlType, sortOrder, today]);
+  const tlKey = (babyDetail?.id || '') + '|' + tlType + '|' + sortOrder + '|' + tlQuery.trim();
+  const tlInc = useIncrementalLimit(tlKey, tlList.length, 30, contentRef, screen === 'today' && hasBaby);
 
   useEffect(() => {
     return () => {
@@ -277,7 +282,7 @@ export default function MobilePage() {
   };
 
   const onFormSaved = async (rec: MobileSaveRec) => {
-    const date = viewDate;
+    const date = today;
     try {
       if (rec.type === 'milestone' && rec.itemId) {
         await apiPost('/api/milestones/' + rec.itemId + '/record', {
@@ -486,7 +491,7 @@ export default function MobilePage() {
       for (const d of drafts) {
         await apiPost('/api/records', {
           babyId: baby.id,
-          date: viewDate,
+          date: today,
           type: d.type,
           time: d.time,
           title: d.title,
@@ -521,12 +526,7 @@ export default function MobilePage() {
     if (contentRef.current) contentRef.current.scrollTop = 0;
   };
 
-  /* ---------- 渲染：记录页 ---------- */
-  const dayRecords = records.filter((r) => (r.date || today) === viewDate);
-  const timelineList = dayRecords
-    .slice()
-    .sort((a, b) => (a.time === b.time ? 0 : sortOrder === 'desc' ? (a.time < b.time ? 1 : -1) : a.time < b.time ? -1 : 1));
-
+  /* ---------- 渲染：记录页（全部数据，按日期分隔，动态加载） ---------- */
   const openRecordDetail = (id: string) => {
     if (!records.some((r) => r.id === id)) return;
     setDetailRecId(id);
@@ -535,20 +535,41 @@ export default function MobilePage() {
   const detailRec = detailRecId ? records.find((r) => r.id === detailRecId) || null : null;
 
   const renderTimeline = () => {
-    if (!timelineList.length) {
+    if (!tlList.length) {
+      const filtered = !!(tlQuery.trim() || tlType);
       return (
         <div className="empty">
           <span style={{ width: 170 }} aria-hidden="true">
             <Art kind="empty" />
           </span>
-          <span className="empty__title">这一天还没有记录</span>
-          <span style={{ fontSize: '13.5px' }}>
-            {viewDate === today ? '点底部“+”记一笔吧。' : '切换其他日期看看，或点底部“+”在这一天记一笔。'}
+          <span className="empty__title">{records.length ? '没有符合条件的记录' : '还没有记录'}</span>
+          <span style={{ fontSize: '13.5' }}>
+            {records.length ? '换个时间或分类试试；清空查找条件即可恢复全部记录。' : '点底部“+”记一笔吧。'}
           </span>
+          {filtered ? (
+            <button
+              type="button"
+              className="btn btn--sm"
+              id="tlClear"
+              onClick={() => {
+                setTlQuery('');
+                setTlType('');
+              }}
+            >
+              清空查找
+            </button>
+          ) : null}
         </div>
       );
     }
-    return timelineList.map((r) => {
+    const shown = tlList.slice(0, tlInc.limit);
+    const groups = groupByDate(shown, today);
+    const totals = new Map<string, number>();
+    for (const r of tlList) {
+      const d = r.date || today;
+      totals.set(d, (totals.get(d) || 0) + 1);
+    }
+    const item = (r: Rec) => {
       const m = TYPES[r.type] || TYPES.note;
       const srcBadge =
         r.source === 'AI' || r.source === 'ai' ? (
@@ -614,7 +635,35 @@ export default function MobilePage() {
           </div>
         </article>
       );
-    });
+    };
+    return (
+      <>
+        {groups.map((g) => (
+          <section key={g.date} className="tl-daygroup" aria-label={dateLabelYMD(g.date)}>
+            <div className="tl-day">
+              <span className="tl-day__label">
+                <Icon name="today" size="14px" />
+                {dateLabelYMD(g.date)}
+              </span>
+              {g.date === today ? <span className="badge badge--y">今天</span> : null}
+              <span className="tl-day__count">{totals.get(g.date) || g.items.length} 条</span>
+              <span className="tl-day__week">周{weekdayCN(g.date)}</span>
+            </div>
+            <div className="tl-daygroup__items">{g.items.map(item)}</div>
+          </section>
+        ))}
+        <div className="tl-more" ref={tlInc.sentinelRef}>
+          {tlInc.hasMore ? (
+            <button type="button" className="btn btn--ghost btn--sm tl-more__btn" id="tlLoadMore" onClick={tlInc.loadMore}>
+              <Icon name="chevron-down" size="15px" />
+              已显示 {shown.length} / {tlList.length} 条 · 加载更多
+            </button>
+          ) : (
+            <span className="tl-more__hint">已显示全部 {tlList.length} 条记录</span>
+          )}
+        </div>
+      </>
+    );
   };
 
   /* ---------- 渲染：里程碑 ---------- */
@@ -694,6 +743,102 @@ export default function MobilePage() {
     });
   };
 
+  /* ---------- 渲染：疫苗（只读清单，点 ✓ 完成 / 取消完成） ---------- */
+  const renderVaccinesScreen = (): ReactNode => {
+    const { pending, done } = sortVaccines(baby.vaccines, baby.birthDate, today);
+    const todayMs = new Date(today + 'T00:00:00').getTime();
+    const toggle = async (v: VaccineItem) => {
+      if (vacBusyId) return;
+      setVacBusyId(v.id);
+      try {
+        await toggleVaccine(v);
+      } catch {
+        /* toggleVaccine 已弹错误提示 */
+      } finally {
+        setVacBusyId(null);
+      }
+    };
+    const row = (v: VaccineItem) => {
+      const plan = baby.birthDate ? addMonths(baby.birthDate, v.month) : '';
+      const overdueDays = !v.done && plan ? Math.floor((todayMs - new Date(plan + 'T00:00:00').getTime()) / 86400000) : 0;
+      return (
+        <div key={v.id} className={'card vaccine-row' + (v.done ? ' is-done' : '')} data-vaccine={v.id}>
+          <button
+            type="button"
+            className="vaccine-check"
+            aria-pressed={v.done}
+            disabled={vacBusyId === v.id}
+            aria-label={v.done ? '取消完成 ' + v.name : '标记完成 ' + v.name}
+            onClick={() => toggle(v)}
+          >
+            {v.done ? <Icon name="check" size="18px" /> : vacBusyId === v.id ? <span className="spin">…</span> : null}
+          </button>
+          <div className="vaccine-row__main">
+            <div className="vaccine-row__name">
+              {v.name}
+              {v.dose ? <span className="badge badge--muted">{v.dose}</span> : null}
+              {overdueDays > 0 ? <span className="badge badge--c">已逾期 {overdueDays} 天</span> : null}
+            </div>
+            <div className="vaccine-row__sub">
+              <span>{vaccineMonthLabel(v.month)}</span>
+              {plan ? <span>· 计划 {plan}</span> : null}
+              {v.note ? <span>· {v.note}</span> : null}
+              {v.done && v.doneDate ? <span>· 完成于 {v.doneDate}</span> : null}
+            </div>
+          </div>
+        </div>
+      );
+    };
+    return (
+      <>
+        <div className="card ms-summary">
+          <div className="ms-summary__text">
+            <span className="ms-summary__num od-nowrap">
+              {pending.length} <small>项待接种</small> · {done.length} <small>项已完成</small>
+            </span>
+            <span className="card-sub">{baby.name} · 越接近今天的越靠上；已完成按完成时间倒序排在下面</span>
+          </div>
+          <div className="progress">
+            <div className="progress__bar" style={{ width: (pending.length + done.length ? Math.round((done.length / (pending.length + done.length)) * 100) : 0) + '%' }} />
+          </div>
+        </div>
+        {!pending.length && !done.length ? (
+          <div className="empty">
+            <span aria-hidden="true">
+              <Mascot kind="rabbit" size={96} />
+            </span>
+            <span className="empty__title">还没有疫苗项目</span>
+            <span style={{ fontSize: '13.5' }}>请到桌面端「疫苗接种」页添加。</span>
+          </div>
+        ) : (
+          <>
+            <div className="sec-head" style={{ marginTop: 14 }}>
+              <h3>
+                待接种 <span className="badge badge--b">{pending.length}</span>
+              </h3>
+              <span className="card-sub">按计划日期与今天的距离由近到远</span>
+            </div>
+            {pending.length ? <div className="vaccine-list">{pending.map(row)}</div> : <p className="card-sub">所有疫苗都已完成啦。</p>}
+            {done.length ? (
+              <>
+                <div className="sec-head">
+                  <h3>
+                    已完成 <span className="badge badge--m">{done.length}</span>
+                  </h3>
+                  <span className="card-sub">按完成日期倒序</span>
+                </div>
+                <div className="vaccine-list">{done.map(row)}</div>
+              </>
+            ) : null}
+            <p className="card-sub" style={{ textAlign: 'center', marginTop: 14 }}>
+              点 ○ 标记完成，点已完成的 ✓ 取消完成；增删改项目、修改完成日期请在桌面端「疫苗接种」页操作
+            </p>
+          </>
+        )}
+      </>
+    );
+  };
+
   /* ---------- 渲染：统计（全部来自真实记录） ---------- */
   const renderStatsBody = (): ReactNode => {
     if (statsRefreshing) {
@@ -730,6 +875,16 @@ export default function MobilePage() {
     );
     return (
       <>
+        <div className="card chart-card" id="statsVaccine">
+          <div className="chart-head">
+            <span className="chart-title">疫苗接种情况</span>
+            <button type="button" className="sec-head__more" onClick={() => showScreen('vaccines')}>
+              全部疫苗 <Icon name="chevron-right" size="14px" />
+            </button>
+          </div>
+          <VaccineBrief vaccines={baby.vaccines} birthDate={baby.birthDate} today={today} variant="mobile" />
+          <div className="card-sub">只显示三条：上次接种的疫苗，以及即将接种的两支疫苗和计划接种时间 · 到「疫苗」页可勾选完成</div>
+        </div>
         <div className="card chart-card">
           <div className="chart-head">
             <span className="chart-title">身高曲线</span>
@@ -961,12 +1116,9 @@ export default function MobilePage() {
                       </span>
                     </div>
                   </div>
-                  {hasBaby ? (
-                    <button type="button" className="icon-btn vac-entry" id="vaccineBtn" aria-label="疫苗接种情况" title="疫苗接种情况" onClick={() => openLayer('vaccineLayer')}>
-                      <Icon name="vaccine" size="20px" />
-                      {pendingVaccines.length ? <span className="vac-entry__badge">{pendingVaccines.length > 99 ? '99+' : pendingVaccines.length}</span> : null}
-                    </button>
-                  ) : null}
+                  <button type="button" className="icon-btn" id="settingsBtn" aria-label="设置" title="设置" onClick={() => showScreen('settings')}>
+                    <Icon name="settings" size="20px" />
+                  </button>
                 </div>
 
                 {!hasBaby ? (
@@ -1015,56 +1167,41 @@ export default function MobilePage() {
                           <Icon name="swap" size="20px" />
                         </button>
                       </div>
-                      <div className="baby-stats">
-                        <div className="od-stat">
-                          <span className="num__v num od-nowrap" id="statWeight">
-                            {baby.weight}
-                            <span className="num__u"> kg</span>
-                          </span>
-                          <span className="num__u">最近体重</span>
-                        </div>
-                        <div className="od-stat">
-                          <span className="num__v num od-nowrap" id="statHeight">
-                            {baby.height}
-                            <span className="num__u"> cm</span>
-                          </span>
-                          <span className="num__u">最近身高</span>
-                        </div>
-                        <div className="od-stat">
-                          <span className="num__v num od-nowrap" id="statTeeth">
-                            {baby.teeth}
-                            <span className="num__u"> 颗</span>
-                          </span>
-                          <span className="num__u">已萌出乳牙</span>
-                        </div>
-                      </div>
                     </div>
 
-                    <div className="sec-head sec-head--timeline">
-                      <div className="date-nav" role="group" aria-label="切换日期">
-                        <button type="button" className="icon-btn icon-btn--plain date-nav__step" aria-label="前一天" onClick={() => setSelectedDate((d) => shiftDate(d || today, -1))}>
-                          <Icon name="chevron-left" size="20px" />
-                        </button>
-                        <label className="date-nav__pick" title="点击任意位置选择日期">
-                          <Icon name="today" size="16px" />
-                          <span className="date-nav__text" id="timelineDate">
-                            {dateCN(viewDate)}
-                          </span>
-                          <Icon name="chevron-down" size="14px" />
-                          <input
-                            type="date"
-                            className="date-nav__input"
-                            value={viewDate}
-                            onChange={(e) => {
-                              if (e.target.value) setSelectedDate(e.target.value);
-                            }}
-                            aria-label="选择日期"
-                          />
-                        </label>
-                        <button type="button" className="icon-btn icon-btn--plain date-nav__step" aria-label="后一天" onClick={() => setSelectedDate((d) => shiftDate(d || today, 1))}>
-                          <Icon name="chevron-right" size="20px" />
-                        </button>
+                    <div className="m-filter" role="search" aria-label="查找记录（时间与分类）">
+                      <div className="m-filter__search">
+                        <Icon name="search" size="18px" />
+                        <input
+                          className="input"
+                          id="tlSearch"
+                          type="search"
+                          placeholder="按时间查找，如 08:30"
+                          value={tlQuery}
+                          onChange={(e) => setTlQuery(e.target.value)}
+                          aria-label="按时间查找记录"
+                        />
                       </div>
+                      <select
+                        className={'select m-filter__cat' + (tlType ? ' is-on' : '')}
+                        id="tlType"
+                        value={tlType}
+                        onChange={(e) => setTlType(e.target.value as '' | RecType)}
+                        aria-label="按分类筛选"
+                      >
+                        <option value="">全部分类</option>
+                        {TYPE_KEYS.map((t) => (
+                          <option key={t} value={t}>
+                            {TYPES[t].label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="timeline-meta">
+                      <span className="badge badge--b" id="todayCount">
+                        {tlList.length} 条
+                      </span>
+                      <span className="card-sub od-fill">{tlQuery.trim() || tlType ? '查找结果' : '全部记录'} · 按日期分隔 · 点条目看详情</span>
                       <button
                         type="button"
                         className="sec-head__more sort-toggle"
@@ -1075,19 +1212,6 @@ export default function MobilePage() {
                         <Icon name="swap" size="16px" />
                         {sortOrder === 'desc' ? '时间倒序' : '时间正序'}
                       </button>
-                    </div>
-                    <div className="timeline-meta">
-                      <span className="badge badge--b" id="todayCount">
-                        {timelineList.length} 条
-                      </span>
-                      {viewDate !== today ? (
-                        <button type="button" className="chip" id="backTodayBtn" onClick={() => setSelectedDate(today)}>
-                          回到今天
-                        </button>
-                      ) : null}
-                      <span className="card-sub">
-                        {viewDate === today ? '今天' : dateCN(viewDate)} · {sortOrder === 'desc' ? '从晚到早' : '从早到晚'} · 点条目看详情
-                      </span>
                     </div>
                     <div className="timeline" id="todayTimeline">
                       {renderTimeline()}
@@ -1152,6 +1276,19 @@ export default function MobilePage() {
                     </div>
                   </>
                 )}
+              </section>
+
+              {/* ================= 疫苗 ================= */}
+              <section className="screen" id="screen-vaccines" aria-label="疫苗" hidden={screen !== 'vaccines'}>
+                <div className="topline">
+                  <div>
+                    <span className="topline__name">疫苗接种</span>
+                    <span className="topline__date" id="vacSub">
+                      {hasBaby ? baby.name + ' · 点 ○ 完成 · 点 ✓ 取消完成' : '按接种月份排好的待办清单'}
+                    </span>
+                  </div>
+                </div>
+                {!hasBaby ? <div className="card">{renderOnboarding(true)}</div> : renderVaccinesScreen()}
               </section>
 
               {/* ================= 统计 ================= */}
@@ -1387,6 +1524,7 @@ export default function MobilePage() {
               <button key={t.key} type="button" className="tab" aria-current={screen === t.key ? 'page' : undefined} onClick={() => showScreen(t.key)}>
                 <Icon name={t.icon} size="22px" />
                 <span>{t.label}</span>
+                {t.key === 'vaccines' && pendingVaccines.length ? <span className="tab__badge" aria-label={pendingVaccines.length + ' 项待接种'}>{pendingVaccines.length > 99 ? '99+' : pendingVaccines.length}</span> : null}
               </button>
             ))}
           </nav>
@@ -1562,11 +1700,6 @@ export default function MobilePage() {
               onShare={() => openShareForRec(detailRec)}
               toast={toast}
             />
-          ) : null}
-
-          {/* 疫苗接种清单（只读，点 ✓ 完成 / 取消完成） */}
-          {isOpen('vaccineLayer') && hasBaby ? (
-            <VaccineLayer baby={baby} onToggle={toggleVaccine} onClose={() => closeLayer('vaccineLayer')} />
           ) : null}
 
           {/* 宝宝档案（新增 / 编辑 / 删除） */}

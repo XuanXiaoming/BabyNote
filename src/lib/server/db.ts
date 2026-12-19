@@ -135,11 +135,16 @@ CREATE INDEX IF NOT EXISTS idx_milestones_baby ON milestones(baby_id);
 CREATE INDEX IF NOT EXISTS idx_teeth_baby ON teeth_records(baby_id);
 CREATE INDEX IF NOT EXISTS idx_vaccines_baby ON vaccines(baby_id);
 CREATE INDEX IF NOT EXISTS idx_docs_baby ON baby_docs(baby_id);
+-- 里程碑记录去重：同一个里程碑项目只保留一条记录（修复早期并发重复提交留下的脏数据）
+DELETE FROM records WHERE type = 'milestone' AND ref_id IS NOT NULL
+  AND rowid NOT IN (SELECT MIN(rowid) FROM records WHERE type = 'milestone' AND ref_id IS NOT NULL GROUP BY ref_id);
+-- 数据库层兜底：同一个里程碑项目只允许存在一条记录
+CREATE UNIQUE INDEX IF NOT EXISTS idx_records_ms_ref ON records(ref_id) WHERE type = 'milestone' AND ref_id IS NOT NULL;
 `;
 
 const g = globalThis as unknown as { __bgDb?: DatabaseSync | null; __bgSchemaV?: number };
 /** 表结构版本：新增表 / 加列时 +1，已有连接（含开发模式热更新复用的连接）会重新执行 CREATE IF NOT EXISTS */
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 export function getDb(): DatabaseSync {
   if (g.__bgDb) {

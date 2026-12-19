@@ -139,7 +139,7 @@ export function MsRecordDialog({
   open: boolean;
   item: MilestoneItem | null;
   onClose: () => void;
-  onSave: (itemId: string, date: string, note: string, art: string | null, photoMediaId: string | null) => void;
+  onSave: (itemId: string, date: string, note: string, art: string | null, photoMediaId: string | null) => void | Promise<void>;
   toast: (msg: string, kind?: ToastKind) => void;
 }) {
   const [date, setDate] = useState(TODAY);
@@ -150,6 +150,8 @@ export function MsRecordDialog({
   const [art, setArt] = useState<string | null>(null);
   const [upload, setUpload] = useState<MsUploadView | null>(null);
   const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const dateRef = useRef<HTMLInputElement>(null);
   const alive = useRef(true);
@@ -189,7 +191,8 @@ export function MsRecordDialog({
 
   if (!item) return null;
 
-  const onSaveClick = () => {
+  const onSaveClick = async () => {
+    if (savingRef.current) return;
     if (!date) {
       setDateErr(true);
       dateRef.current?.focus();
@@ -199,7 +202,14 @@ export function MsRecordDialog({
       toast('照片还在上传中，请稍候', 'info');
       return;
     }
-    onSave(item.id, date, note.trim(), photoId ? null : art, photoId);
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      await onSave(item.id, date, note.trim(), photoId ? null : art, photoId);
+    } finally {
+      savingRef.current = false;
+      if (alive.current) setSaving(false);
+    }
   };
 
   return (
@@ -216,9 +226,9 @@ export function MsRecordDialog({
           <button type="button" className="btn btn--ghost" onClick={onClose}>
             取消
           </button>
-          <button type="button" className="btn btn--primary" id="msRecSave" onClick={onSaveClick}>
+          <button type="button" className="btn btn--primary" id="msRecSave" disabled={saving || busy} onClick={onSaveClick}>
             <Icon name="check" size="18px" />
-            保存记录
+            {saving ? '正在保存…' : '保存记录'}
           </button>
         </>
       }

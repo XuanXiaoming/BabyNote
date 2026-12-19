@@ -12,9 +12,12 @@ import { RecordDetailDialog } from '@/components/desktop/RecordDetailDialog';
 import { MsDetailDialog, MsManageDialog, MsPickDialog, MsRecordDialog } from '@/components/desktop/MilestoneDialogs';
 import { AiKeyField } from '@/components/AiKeyField';
 import { BabyProfile } from '@/components/BabyProfile';
+import { VaccineBrief } from '@/components/VaccineBrief';
 import { useTheme } from '@/components/ThemeProvider';
 import { api, apiDelete, apiGet, apiPatch, apiPost, downloadBlob, errMsg, fileNameFromDisposition } from '@/lib/client-api';
 import { chartRange, computeBabyStats } from '@/lib/stats-client';
+import { useIncrementalLimit } from '@/lib/useIncrementalLimit';
+import { dateLabelYMD, groupByDate, selectTimeline } from '@/lib/timeline';
 import type { ApiBabyDetail, ApiSettings, ApiState } from '@/lib/api-types';
 import {
   EMPTY_AUDIT_FILTERS,
@@ -23,10 +26,9 @@ import {
   TYPES,
   addMonths,
   auditOptions,
-  dateCN,
   filterAudit,
-  shiftDate,
   sortVaccines,
+  weekdayCN,
   type AuditFilters,
   type MilestoneItem,
   type Rec,
@@ -54,6 +56,7 @@ const PAGE_TITLES: Record<PageKey, string> = {
 const NAV_MAIN: { key: PageKey; icon: string; label: string }[] = [
   { key: 'overview', icon: 'baby', label: '宝宝概览' },
   { key: 'timeline', icon: 'today', label: '时间线' },
+  { key: 'vaccines', icon: 'vaccine', label: '疫苗接种' },
   { key: 'stats', icon: 'stats', label: '统计图表' },
   { key: 'milestones', icon: 'milestone', label: '里程碑' },
 ];
@@ -163,15 +166,19 @@ export default function DesktopPage() {
   const [profileTarget, setProfileTarget] = useState<string | null>(null);
   const lastPageRef = useRef<PageKey>('overview');
 
-  const [timelineFilter, setTimelineFilter] = useState('all');
+  /* 时间线：默认显示全部数据；query 支持时间 / 分类 / 模糊，selectedDate 为空表示全部日期，timelineFilter 为空表示全部分类 */
+  const [timelineFilter, setTimelineFilter] = useState<'' | RecType>('');
   const [timelineQuery, setTimelineQuery] = useState('');
   const [timelineView, setTimelineView] = useState<'table' | 'cards'>('table');
   const [selectedDate, setSelectedDate] = useState('');
   const [sortOrder, setSortOrder] = useState<'desc' | 'asc'>('desc');
-  const viewDate = selectedDate || today;
-  useEffect(() => {
-    if (!selectedDate && state) setSelectedDate(state.today);
-  }, [state, selectedDate]);
+  const tlScrollRef = useRef<HTMLDivElement | null>(null);
+  const tlList = useMemo(
+    () => selectTimeline(records, { query: timelineQuery, date: selectedDate, type: timelineFilter }, sortOrder, today),
+    [records, timelineQuery, selectedDate, timelineFilter, sortOrder, today],
+  );
+  const tlKey = (babyDetail?.id || '') + '|' + selectedDate + '|' + timelineFilter + '|' + sortOrder + '|' + timelineQuery.trim();
+  const tlInc = useIncrementalLimit(tlKey, tlList.length, 40, tlScrollRef, page === 'timeline' && hasBaby);
 
   const [auditFilters, setAuditFilters] = useState<AuditFilters>(EMPTY_AUDIT_FILTERS);
   const [exportScope, setExportScope] = useState<string>('all');
@@ -308,7 +315,7 @@ export default function DesktopPage() {
       toast(errMsg(e), 'err');
     }
   };
-  const tvDate = () => (selectedDate || today) === today ? today : selectedDate || today;
+  const tvDate = () => today;
 
   /* ---------- 出牙 ---------- */
   const addTeeth = async (idxs: number[]) => {
@@ -709,7 +716,6 @@ export default function DesktopPage() {
             id="ovAdd"
             onClick={(e) => {
               e.stopPropagation();
-              setSelectedDate(today);
               openRecordDialog(null);
             }}
           >
@@ -847,44 +853,169 @@ export default function DesktopPage() {
   };
 
   /* ---------- 页面：时间线 ---------- */
-  const visibleRecords = () => {
-    let list = records.filter((r) => (r.date || today) === viewDate);
-    if (timelineFilter !== 'all') list = list.filter((r) => r.type === timelineFilter);
-    const q = timelineQuery.trim().toLowerCase();
-    if (q) list = list.filter((r) => (r.title + ' ' + r.detail).toLowerCase().indexOf(q) !== -1);
-    list = list.slice().sort((a, c) => (a.time === c.time ? 0 : sortOrder === 'desc' ? (a.time < c.time ? 1 : -1) : a.time < c.time ? -1 : 1));
-    return list;
-  };
-
   const askDelete = (id: string) => setConfirm({ kind: 'delete-record', id });
 
   const renderTimeline = () => {
     if (!hasBaby) {
       return (
         <>
-          {pageHead('时间线', '按日期查看每天的记录')}
+          {pageHead('时间线', '全部记录按日期分隔展示，可搜索时间、分类或标题备注')}
           {addBabyCta()}
         </>
       );
     }
-    const list = visibleRecords();
-    const dayTotal = records.filter((r) => (r.date || today) === viewDate).length;
-    const chips = (
-      <>
-        <button type="button" className="chip chip--touch" aria-pressed={timelineFilter === 'all'} onClick={() => setTimelineFilter('all')}>
-          全部 {dayTotal}
-        </button>
-        {TYPE_KEYS.map((t) => {
-          const m = TYPES[t];
-          return (
-            <button key={t} type="button" className="chip chip--touch" aria-pressed={timelineFilter === t} onClick={() => setTimelineFilter(t)}>
-              <Icon name={m.icon} size="15px" />
-              {m.label}
+    const list = tlList;
+    const filtered = !!(timelineQuery.trim() || selectedDate || timelineFilter);
+    const shown = list.slice(0, tlInc.limit);
+    const groups = groupByDate(shown, today);
+    const totals = new Map<string, number>();
+    for (const r of list) {
+      const d = r.date || today;
+      totals.set(d, (totals.get(d) || 0) + 1);
+    }
+    const clearFilters = () => {
+      setTimelineFilter('');
+      setTimelineQuery('');
+      setSelectedDate('');
+    };
+
+    const tableRow = (r: Rec) => {
+      const m = typeMeta(r.type);
+      return (
+        <div
+          key={r.id}
+          className="tl-row tl-row--clickable"
+          role="button"
+          tabIndex={0}
+          aria-label={'查看记录详情：' + r.title}
+          onClick={() => openRecordDetail(r.id)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              openRecordDetail(r.id);
+            }
+          }}
+        >
+          <span className="tl-row__time">{r.time}</span>
+          <span className={'type-tag tone-' + m.tone}>
+            <Icon name={m.icon} size="15px" />
+            {m.label}
+          </span>
+          <div className="tl-row__main">
+            <span className="tl-row__title">{r.title}</span>
+            <span className="tl-row__detail">{r.detail || '—'}</span>
+          </div>
+          {r.media || r.photo ? (
+            <div className="tl-row__media">
+              <span className="art-thumb">{recMediaHtml(r)}</span>
+              <span>{r.source === 'AI' ? 'AI 来源' : r.source}</span>
+            </div>
+          ) : (
+            <div className="tl-row__media">
+              <span className="badge badge--muted">{r.source}</span>
+            </div>
+          )}
+          <div className="tl-row__actions">
+            {r.type !== 'tooth' ? (
+              <button
+                type="button"
+                className="icon-btn icon-btn--plain"
+                aria-label={'编辑 ' + r.title}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  openRecordDialog(r.id);
+                }}
+              >
+                <Icon name="pencil" size="18px" />
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="icon-btn icon-btn--plain"
+              aria-label={'删除 ' + r.title}
+              style={{ color: 'var(--danger)' }}
+              onClick={(e) => {
+                e.stopPropagation();
+                askDelete(r.id);
+              }}
+            >
+              <Icon name="trash" size="18px" />
             </button>
-          );
-        })}
-      </>
-    );
+          </div>
+        </div>
+      );
+    };
+
+    const cardRow = (r: Rec) => {
+      const m = typeMeta(r.type);
+      return (
+        <article
+          key={r.id}
+          className="card tl-card-d tl-row--clickable"
+          role="button"
+          tabIndex={0}
+          aria-label={'查看记录详情：' + r.title}
+          onClick={() => openRecordDetail(r.id)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              openRecordDetail(r.id);
+            }
+          }}
+        >
+          {r.media || r.photo ? (
+            <span className="art-thumb">{recMediaHtml(r)}</span>
+          ) : (
+            <span
+              className="art-thumb"
+              style={{ background: 'var(--surface-2)', display: 'grid', placeItems: 'center', border: '2px solid var(--line)', borderRadius: '12px 14px 13px 15px', aspectRatio: '4/3' }}
+            >
+              <span className={'tone-' + m.tone} style={{ display: 'inline-flex', width: 44, height: 44, alignItems: 'center', justifyContent: 'center', border: '1.5px solid var(--line)', borderRadius: 13 }}>
+                <Icon name={m.icon} size="22px" />
+              </span>
+            </span>
+          )}
+          <div className="tl-card-d__body">
+            <div className="od-cluster" style={{ '--od-gap': '6px' } as CSSProperties}>
+              <span className={'type-tag tone-' + m.tone}>
+                <Icon name={m.icon} size="14px" />
+                {m.label}
+              </span>
+              <span className="tl-row__time">{r.time}</span>
+            </div>
+            <span className="tl-row__title">{r.title}</span>
+            <span className="tl-row__detail">{r.detail || '—'}</span>
+            <div className="od-cluster" style={{ '--od-gap': '4px', marginTop: 4 } as CSSProperties}>
+              <span className="badge badge--muted">{r.source}</span>
+              <span className="od-fill" />
+              <button
+                type="button"
+                className="icon-btn icon-btn--plain od-touch"
+                aria-label="编辑"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  openRecordDialog(r.id);
+                }}
+              >
+                <Icon name="pencil" size="17px" />
+              </button>
+              <button
+                type="button"
+                className="icon-btn icon-btn--plain od-touch"
+                aria-label="删除"
+                style={{ color: 'var(--danger)' }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  askDelete(r.id);
+                }}
+              >
+                <Icon name="trash" size="17px" />
+              </button>
+            </div>
+          </div>
+        </article>
+      );
+    };
 
     let rows: ReactNode;
     if (!list.length) {
@@ -894,170 +1025,45 @@ export default function DesktopPage() {
             <span style={{ width: 170 }} aria-hidden="true">
               <Art kind="empty" />
             </span>
-            <span className="empty__title">{dayTotal === 0 && !timelineQuery && timelineFilter === 'all' ? '这一天还没有记录' : '没有符合条件的记录'}</span>
-            <span style={{ fontSize: '13.5px' }}>
-              {dayTotal === 0 && !timelineQuery && timelineFilter === 'all' ? '切换日期看看，或点右上角“新增记录”在这一天记一笔。' : '换个筛选条件，或清空搜索关键词。'}
+            <span className="empty__title">{records.length === 0 ? '还没有记录' : '没有符合条件的记录'}</span>
+            <span style={{ fontSize: '13.5' }}>
+              {records.length === 0 ? '点右上角“新增记录”记第一笔吧。' : '换个关键词或筛选条件试试；搜索支持时间（如 08:30）、分类（如 喂养）和标题备注模糊匹配。'}
             </span>
-            {dayTotal > 0 ? (
-              <button
-                type="button"
-                className="btn btn--sm"
-                id="tlClear"
-                onClick={() => {
-                  setTimelineFilter('all');
-                  setTimelineQuery('');
-                }}
-              >
+            {filtered ? (
+              <button type="button" className="btn btn--sm" id="tlClear" onClick={clearFilters}>
                 清空筛选
               </button>
             ) : null}
           </div>
         </div>
       );
-    } else if (timelineView === 'table') {
-      rows = (
-        <div className="tl-table">
-          {list.map((r) => {
-            const m = typeMeta(r.type);
-            return (
-              <div
-                key={r.id}
-                className="tl-row tl-row--clickable"
-                role="button"
-                tabIndex={0}
-                aria-label={'查看记录详情：' + r.title}
-                onClick={() => openRecordDetail(r.id)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    openRecordDetail(r.id);
-                  }
-                }}
-              >
-                <span className="tl-row__time">{r.time}</span>
-                <span className={'type-tag tone-' + m.tone}>
-                  <Icon name={m.icon} size="15px" />
-                  {m.label}
-                </span>
-                <div className="tl-row__main">
-                  <span className="tl-row__title">{r.title}</span>
-                  <span className="tl-row__detail">{r.detail || '—'}</span>
-                </div>
-                {r.media || r.photo ? (
-                  <div className="tl-row__media">
-                    <span className="art-thumb">{recMediaHtml(r)}</span>
-                    <span>{r.source === 'AI' ? 'AI 来源' : r.source}</span>
-                  </div>
-                ) : (
-                  <div className="tl-row__media">
-                    <span className="badge badge--muted">{r.source}</span>
-                  </div>
-                )}
-                <div className="tl-row__actions">
-                  {r.type !== 'tooth' ? (
-                    <button
-                      type="button"
-                      className="icon-btn icon-btn--plain"
-                      aria-label={'编辑 ' + r.title}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        openRecordDialog(r.id);
-                      }}
-                    >
-                      <Icon name="pencil" size="18px" />
-                    </button>
-                  ) : null}
-                  <button
-                    type="button"
-                    className="icon-btn icon-btn--plain"
-                    aria-label={'删除 ' + r.title}
-                    style={{ color: 'var(--danger)' }}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      askDelete(r.id);
-                    }}
-                  >
-                    <Icon name="trash" size="18px" />
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      );
     } else {
       rows = (
-        <div className="tl-cards">
-          {list.map((r) => {
-            const m = typeMeta(r.type);
-            return (
-              <article
-                key={r.id}
-                className="card tl-card-d tl-row--clickable"
-                role="button"
-                tabIndex={0}
-                aria-label={'查看记录详情：' + r.title}
-                onClick={() => openRecordDetail(r.id)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    openRecordDetail(r.id);
-                  }
-                }}
-              >
-                {r.media || r.photo ? (
-                  <span className="art-thumb">{recMediaHtml(r)}</span>
-                ) : (
-                  <span
-                    className="art-thumb"
-                    style={{ background: 'var(--surface-2)', display: 'grid', placeItems: 'center', border: '2px solid var(--line)', borderRadius: '12px 14px 13px 15px', aspectRatio: '4/3' }}
-                  >
-                    <span className={'tone-' + m.tone} style={{ display: 'inline-flex', width: 44, height: 44, alignItems: 'center', justifyContent: 'center', border: '1.5px solid var(--line)', borderRadius: 13 }}>
-                      <Icon name={m.icon} size="22px" />
-                    </span>
-                  </span>
-                )}
-                <div className="tl-card-d__body">
-                  <div className="od-cluster" style={{ '--od-gap': '6px' } as CSSProperties}>
-                    <span className={'type-tag tone-' + m.tone}>
-                      <Icon name={m.icon} size="14px" />
-                      {m.label}
-                    </span>
-                    <span className="tl-row__time">{r.time}</span>
-                  </div>
-                  <span className="tl-row__title">{r.title}</span>
-                  <span className="tl-row__detail">{r.detail || '—'}</span>
-                  <div className="od-cluster" style={{ '--od-gap': '4px', marginTop: 4 } as CSSProperties}>
-                    <span className="badge badge--muted">{r.source}</span>
-                    <span className="od-fill" />
-                    <button
-                      type="button"
-                      className="icon-btn icon-btn--plain od-touch"
-                      aria-label="编辑"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        openRecordDialog(r.id);
-                      }}
-                    >
-                      <Icon name="pencil" size="17px" />
-                    </button>
-                    <button
-                      type="button"
-                      className="icon-btn icon-btn--plain od-touch"
-                      aria-label="删除"
-                      style={{ color: 'var(--danger)' }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        askDelete(r.id);
-                      }}
-                    >
-                      <Icon name="trash" size="17px" />
-                    </button>
-                  </div>
-                </div>
-              </article>
-            );
-          })}
+        <div className="tl-groups">
+          {groups.map((g) => (
+            <section key={g.date} className="tl-group" aria-label={dateLabelYMD(g.date)}>
+              <div className="tl-day">
+                <span className="tl-day__label">
+                  <Icon name="today" size="16px" />
+                  {dateLabelYMD(g.date)}
+                  {g.date === today ? <span className="badge badge--y">今天</span> : null}
+                </span>
+                <span className="tl-day__count">{totals.get(g.date) || g.items.length} 条</span>
+                <span className="tl-day__week">周{weekdayCN(g.date)}</span>
+              </div>
+              {timelineView === 'table' ? <div className="tl-table">{g.items.map(tableRow)}</div> : <div className="tl-cards">{g.items.map(cardRow)}</div>}
+            </section>
+          ))}
+          <div className="tl-more" ref={tlInc.sentinelRef}>
+            {tlInc.hasMore ? (
+              <button type="button" className="btn btn--ghost btn--sm tl-more__btn" id="tlLoadMore" onClick={tlInc.loadMore}>
+                <Icon name="chevron-down" size="15px" />
+                已显示 {shown.length} / {list.length} 条 · 向下滚动或点此加载更多
+              </button>
+            ) : (
+              <span className="tl-more__hint">已显示全部 {list.length} 条记录</span>
+            )}
+          </div>
         </div>
       );
     }
@@ -1066,7 +1072,7 @@ export default function DesktopPage() {
       <>
         {pageHead(
           '时间线',
-          dateCN(viewDate) + ' · ' + dayTotal + ' 条记录' + (timelineFilter !== 'all' || timelineQuery ? ' · 当前筛选 ' + list.length + ' 条' : '') + ' · 表格和卡片两种视图',
+          '共 ' + records.length + ' 条记录' + (filtered ? ' · 当前筛选 ' + list.length + ' 条' : '') + ' · 默认显示全部，按日期分隔，表格和卡片两种视图',
           <>
             <button type="button" className="btn" id="tlViewBtn" onClick={() => setTimelineView((v) => (v === 'table' ? 'cards' : 'table'))}>
               <Icon name={timelineView === 'table' ? 'image' : 'note'} size="17px" />
@@ -1078,36 +1084,50 @@ export default function DesktopPage() {
             </button>
           </>,
         )}
-        <div className="filters tl-toolbar">
-          <div className="date-nav" role="group" aria-label="切换日期">
-            <button type="button" className="icon-btn icon-btn--plain date-nav__step" aria-label="前一天" onClick={() => setSelectedDate((d) => shiftDate(d || today, -1))}>
-              <Icon name="chevron-left" size="20px" />
-            </button>
-            <label className="date-nav__pick" title="点击任意位置选择日期">
-              <Icon name="today" size="16px" />
-              <span className="date-nav__text" id="tlDate">
-                {dateCN(viewDate)}
-              </span>
-              <Icon name="chevron-down" size="14px" />
-              <input
-                type="date"
-                className="date-nav__input"
-                value={viewDate}
-                onChange={(e) => {
-                  if (e.target.value) setSelectedDate(e.target.value);
-                }}
-                aria-label="选择日期"
-              />
-            </label>
-            <button type="button" className="icon-btn icon-btn--plain date-nav__step" aria-label="后一天" onClick={() => setSelectedDate((d) => shiftDate(d || today, 1))}>
-              <Icon name="chevron-right" size="20px" />
-            </button>
-            {viewDate !== today ? (
-              <button type="button" className="btn btn--ghost btn--sm" id="tlToday" onClick={() => setSelectedDate(today)}>
-                回到今天
-              </button>
-            ) : null}
+        <div className="filters tl-toolbar tl-toolbar--one" role="search" aria-label="搜索与筛选时间线">
+          <div className="search-wrap">
+            <Icon name="search" size="18px" />
+            <input
+              className="input"
+              id="tlSearch"
+              type="search"
+              placeholder="搜索时间、分类或标题备注，如 08:30 / 喂养 / 拍手"
+              value={timelineQuery}
+              onChange={(e) => setTimelineQuery(e.target.value)}
+              aria-label="搜索记录（支持时间、分类、模糊查询）"
+            />
           </div>
+          <label className={'tl-tool tl-date' + (selectedDate ? ' is-on' : '')} title="按日期筛选（点击任意位置选择日期）">
+            <Icon name="today" size="16px" />
+            <span id="tlDate">{selectedDate ? dateLabelYMD(selectedDate) : '全部日期'}</span>
+            <Icon name="chevron-down" size="14px" />
+            <input
+              type="date"
+              className="date-nav__input"
+              value={selectedDate}
+              onChange={(e) => setSelectedDate(e.target.value)}
+              aria-label="按日期筛选"
+            />
+          </label>
+          {selectedDate ? (
+            <button type="button" className="icon-btn icon-btn--plain tl-date__clear" id="tlDateClear" aria-label="清除日期筛选" title="清除日期筛选" onClick={() => setSelectedDate('')}>
+              <Icon name="close" size="16px" />
+            </button>
+          ) : null}
+          <select
+            className={'select tl-cat' + (timelineFilter ? ' is-on' : '')}
+            id="tlType"
+            value={timelineFilter}
+            onChange={(e) => setTimelineFilter(e.target.value as '' | RecType)}
+            aria-label="按分类筛选"
+          >
+            <option value="">全部分类</option>
+            {TYPE_KEYS.map((t) => (
+              <option key={t} value={t}>
+                {TYPES[t].label}
+              </option>
+            ))}
+          </select>
           <button
             type="button"
             className="btn btn--sm sort-toggle"
@@ -1118,21 +1138,8 @@ export default function DesktopPage() {
             <Icon name="swap" size="16px" />
             {sortOrder === 'desc' ? '时间倒序' : '时间正序'}
           </button>
-          <div className="search-wrap">
-            <Icon name="search" size="18px" />
-            <input
-              className="input"
-              id="tlSearch"
-              type="search"
-              placeholder="搜索标题或备注…"
-              value={timelineQuery}
-              onChange={(e) => setTimelineQuery(e.target.value)}
-              aria-label="搜索记录"
-            />
-          </div>
         </div>
-        <div className="filters tl-chips">{chips}</div>
-        <div className="list-scroll" id="tlListScroll">
+        <div className="list-scroll" id="tlListScroll" ref={tlScrollRef}>
           {rows}
         </div>
       </>
@@ -1192,6 +1199,20 @@ export default function DesktopPage() {
         )}
         <div className="list-scroll" id="statsScroll">
           <div className="stats-wrap">
+            <section className="card chart-card" id="statsVaccine">
+              <div className="sec-head">
+                <h3 className="sec-title">
+                  <Icon name="vaccine" size="20px" />
+                  疫苗接种情况
+                </h3>
+                <button type="button" className="btn btn--ghost btn--sm" onClick={() => goPage('vaccines')}>
+                  全部疫苗
+                  <Icon name="chevron-right" size="14px" />
+                </button>
+              </div>
+              <VaccineBrief vaccines={babyDetail.vaccines} birthDate={babyDetail.birthDate} today={today} variant="desktop" />
+              <p className="card-sub">只显示三条：上次接种的疫苗，以及按计划日期离今天最近的两支待接种疫苗和计划接种时间。</p>
+            </section>
             <div className="cols-2">
               <section className="card chart-card">
                 <div className="sec-head">
@@ -1521,7 +1542,7 @@ export default function DesktopPage() {
           <div className="progress">
             <div className="progress__bar" style={{ width: (pending.length + done.length ? Math.round((done.length / (pending.length + done.length)) * 100) : 0) + '%' }} />
           </div>
-          <span className="card-sub">手机端「记录」页右上角可查看清单并勾选完成 / 取消完成</span>
+          <span className="card-sub">手机端底部「疫苗」标签页可查看清单并勾选完成 / 取消完成</span>
         </div>
         <div className="list-scroll" id="vacListScroll">
           {!pending.length && !done.length ? (
@@ -2387,11 +2408,6 @@ export default function DesktopPage() {
               <span>{n.label}</span>
             </button>
           ))}
-          <div className="side__label">健康</div>
-          <button type="button" className="nav-item" data-page="vaccines" aria-current={page === 'vaccines' ? 'page' : undefined} onClick={() => goPage('vaccines')}>
-            <Icon name="vaccine" size="20px" />
-            <span>疫苗接种</span>
-          </button>
           <div className="side__label">系统</div>
           {NAV_SYS.map((n) => (
             <button key={n.key} type="button" className="nav-item" data-page={n.key} aria-current={page === n.key ? 'page' : undefined} onClick={() => goPage(n.key)}>

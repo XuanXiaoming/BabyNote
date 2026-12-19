@@ -31,8 +31,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const finalNote = note || item.age + ' · ' + item.group_name + ' · 已达成';
     const tm = timeStr();
     const now = stampStr();
+    /* 校验与写入放在同一个事务里：并发 / 连点两次时，第二次进入事务会看到 recorded = 1 或唯一索引冲突，不会重复插入 */
     tx(() => {
-      run('UPDATE milestones SET recorded = 1, date = ?, time = ?, note = ?, art = ?, photo_media_id = ? WHERE id = ?', [
+      const cur = get<MsRow>('SELECT * FROM milestones WHERE id = ?', [id]);
+      if (!cur) throw new Error('里程碑项目不存在');
+      if (cur.recorded) throw new Error('「' + cur.title + '」已经记录过了，不能重复添加');
+      const already = get<{ id: string }>("SELECT id FROM records WHERE type = 'milestone' AND ref_id = ? LIMIT 1", [id]);
+      if (already) throw new Error('「' + cur.title + '」已经记录过了，不能重复添加');
+      run('UPDATE milestones SET recorded = 1, date = ?, time = ?, note = ?, art = ?, photo_media_id = ? WHERE id = ? AND recorded = 0', [
         date,
         tm,
         finalNote,

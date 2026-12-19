@@ -295,3 +295,31 @@ a.btn { text-decoration: none; }
 .vaccine-row__sub { display: flex; flex-wrap: wrap; gap: 2px 6px; font-size: 12.5px; color: var(--ink-2); line-height: 1.5; }
 .vaccine-row__date { width: auto; min-height: 38px; padding: 4px 10px; font-size: 13.5px; }
 .vaccine-row__actions { display: inline-flex; gap: 2px; flex: none; margin-left: auto; }
+
+/* ---------- 时间线重做：一行搜索工具、日期吸顶分隔条、动态加载 ---------- */
+.tl-toolbar--one { flex-wrap: nowrap; gap: 8px; align-items: center; }
+.tl-toolbar--one .search-wrap { flex: 1 1 240px; max-width: 420px; min-width: 180px; }
+.tl-toolbar--one .search-wrap .input { min-height: 42px; }
+.tl-tool { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 42px; padding: 0 12px; border: 2px solid var(--line); border-radius: var(--r-pill); background: var(--surface); box-shadow: var(--sticker-shadow-sm); color: var(--ink); font-weight: 700; font-size: 13.5px; white-space: nowrap; }
+.tl-tool .od-icon { color: var(--ink-2); flex: none; }
+.tl-date { position: relative; overflow: hidden; cursor: pointer; }
+.tl-date.is-on { background: var(--yellow-soft); }
+.tl-date__clear { flex: none; width: 42px; height: 42px; min-height: 42px; }
+.tl-cat { flex: none; width: auto; min-height: 42px; padding: 0 34px 0 14px; font-size: 13.5px; font-weight: 700; border-radius: var(--r-pill); box-shadow: var(--sticker-shadow-sm); }
+.tl-cat.is-on { background: var(--yellow-soft); }
+.tl-toolbar--one .sort-toggle { margin-left: auto; flex: none; min-height: 42px; padding: 0 14px; }
+.tl-groups { display: grid; gap: 14px; padding-bottom: 6px; }
+.tl-group { display: grid; gap: 8px; min-width: 0; }
+.tl-day { position: sticky; top: 0; z-index: 8; display: flex; align-items: center; gap: 8px; padding: 6px 4px 7px; background: var(--paper); border-bottom: 2px solid var(--line); }
+.tl-day__label { font-family: var(--font-hand); font-size: 18px; font-weight: 700; line-height: 1.3; display: inline-flex; align-items: center; gap: 6px; }
+.tl-day__label .od-icon { color: var(--ink-2); }
+.tl-day__count { font-family: var(--font-num); font-size: 12px; font-weight: 700; color: var(--ink-2); padding: 1px 8px; border: 1.5px solid var(--line-soft); border-radius: var(--r-pill); background: var(--surface); }
+.tl-day__week { font-size: 12.5px; font-weight: 700; color: var(--ink-2); }
+.tl-more { display: flex; justify-content: center; padding: 4px 0 2px; }
+.tl-more__btn { font-size: 13px; }
+.tl-more__hint { font-size: 12.5px; color: var(--ink-2); font-weight: 600; }
+@media (max-width: 1100px) {
+  .tl-toolbar--one { flex-wrap: wrap; }
+  .tl-toolbar--one .search-wrap { flex: 1 1 100%; max-width: none; }
+  .tl-toolbar--one .sort-toggle { margin-left: auto; }
+}
