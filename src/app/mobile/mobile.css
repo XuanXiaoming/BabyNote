@@ -668,3 +668,76 @@
 .profile-body--mobile .profile-avatar-row { gap: 12px; }
 .profile-body--mobile .profile-avatar { width: 96px; height: 96px; }
 .profile-body--mobile .profile-avatar-actions { flex-basis: 160px; }
+
+/* ============================================================
+   手机端全局防横向溢出（iOS 微信 / Safari 原生表单控件、图片、长文本、长按钮）
+   —— 网格轨道强制 minmax(0,1fr)，子项 min-width:0，时间 / 日期控件去掉原生最小宽度
+   ============================================================ */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+html, body { max-width: 100%; overflow-x: hidden; }
+.phone-stage, .phone-frame, .phone-screen, .phone-content, .m-app, .screen,
+.layer, .layer__panel, .sheet-body, .form-scroll, .form-body, .form-foot, .sheet-head { min-width: 0; max-width: 100%; }
+.phone-content { overflow-x: hidden; }
+.layer__panel { overflow-x: hidden; }
+.form-body, .sheet-body { grid-template-columns: minmax(0, 1fr); }
+.form-body > *, .sheet-body > *, .field, .field > *, .card > *, .inline-note > *, .od-stack > *, .media-pick > *, .media-files > *, .chip-row > * { min-width: 0; max-width: 100%; }
+.form-body .input, .form-body .select, .form-body .textarea,
+.sheet-body .input, .sheet-body .select, .sheet-body .textarea,
+.field > .input, .field > .select, .field > .textarea { width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; }
+/* iOS / 微信内置浏览器：time / date 原生控件不按内容撑开，严格跟随容器宽度 */
+input[type="time"], input[type="date"], input[type="datetime-local"], input[type="month"] {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 46px;
+  text-align: left;
+  box-sizing: border-box;
+}
+input[type="time"]::-webkit-date-and-time-value, input[type="date"]::-webkit-date-and-time-value { text-align: left; min-height: 1.4em; }
+input[type="time"]::-webkit-calendar-picker-indicator, input[type="date"]::-webkit-calendar-picker-indicator { cursor: pointer; }
+select, textarea { min-width: 0; max-width: 100%; }
+.form-foot { grid-template-columns: auto minmax(0, 1fr); }
+.form-foot.form-foot--split { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.form-foot .btn { min-width: 0; padding-left: 12px; padding-right: 12px; }
+.sheet-head { flex-wrap: nowrap; }
+.sheet-head > * { flex-shrink: 0; }
+.sheet-head h3 { flex: 1 1 0; flex-shrink: 1; min-width: 0; overflow-wrap: anywhere; }
+/* 长文本 / 长链接在任意组件内换行，不撑破卡片与详情层 */
+.detail-title, .detail-date, .detail-note, .card-sub, .inline-note, .share-card__title, .share-card__note,
+.ai-big-text, .ai-draft-check__body, .ms-card__title, .ms-card__note, .tl-card__title, .tl-card__detail,
+.tooth-rec__title, .tooth-rec__where, .tooth-rec__note, .vaccine-row__name, .vaccine-row__sub,
+.set-row__title, .set-row__sub, .baby-card__name, .backup-item__name, .backup-item__meta,
+.pick-item, .manage-row__title, .profile-body .card-sub, .form-body label, .field-label { overflow-wrap: anywhere; word-break: break-word; }
+.detail-title { max-width: 100%; }
+.detail-date { display: inline-flex; flex-wrap: wrap; max-width: 100%; }
+.detail-hero, .detail-hero .art-thumb { width: 100%; max-width: 100%; min-width: 0; }
+.art-thumb, .art-thumb > img, .art-thumb > svg, .photo-thumb, .tl-card__media, .tl-card__media img, .media-preview, .media-preview .art-thumb { max-width: 100%; min-width: 0; }
+.art-thumb > img, .tl-card__media img { height: auto; }
+.share-card, .share-card__photo, .share-card__text, .share-card__title, .share-card__note { min-width: 0; max-width: 100%; }
+.share-stage { width: 100%; min-width: 0; }
+/* 行内元素组允许换行而不是横向溢出 */
+.form-foot, .inline-note, .tooth-rec__top, .ai-draft-item__head, .pick-item, .backup-item, .backup-item__actions { flex-wrap: wrap; }
+@media (max-width: 340px) {
+  .type-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .form-body, .sheet-body { padding-left: 12px; padding-right: 12px; }
+}
+
+/* 微信内置浏览器：分享 PNG 长按保存浮层 */
+.share-manual { position: absolute; inset: 0; z-index: 8; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(22, 18, 12, .58); animation: fadeIn var(--dur-fast) ease-out; }
+.share-manual__card { width: min(360px, 100%); max-height: 92%; overflow-y: auto; display: grid; gap: 10px; padding: 14px; background: var(--paper); background-image: var(--paper-noise); background-size: 180px 180px; border: 2px solid var(--line); border-radius: var(--r-lg); box-shadow: 7px 8px 0 var(--shadow); }
+.share-manual__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.share-manual__head b { font-family: var(--font-hand); font-size: 20px; font-weight: 700; }
+.share-manual__img { display: block; width: 100%; height: auto; max-width: 100%; border: 2px solid var(--line); border-radius: 12px 14px 13px 15px; background: var(--surface); -webkit-touch-callout: default; user-select: auto; }
+.share-manual__foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.share-manual__foot .link-btn { font-size: 12px; text-align: left; overflow-wrap: anywhere; min-width: 0; }
+
+/* 补充：长文本 / 长宝宝名在更多组件内的换行与滚动容器防横向溢出 */
+.sheet-body { overflow-x: hidden; }
+.ms-mini, .ms-mini__row, .card-title { min-width: 0; max-width: 100%; }
+.ms-mini__row > * { min-width: 0; }
+.ms-mini__title, .card-title, .ms-summary__text, .ai-draft-item, .pick-group__label, .tooth-mode__hint, .share-manual__card { overflow-wrap: anywhere; word-break: break-word; }
+.chip-row { min-width: 0; max-width: 100%; }
+.chip-row .chip, .sheet-body .chip, .form-body .chip { white-space: normal; overflow-wrap: anywhere; word-break: break-word; max-width: 100%; height: auto; min-height: 44px; padding-top: 6px; padding-bottom: 6px; line-height: 1.25; text-align: left; }

@@ -5,7 +5,7 @@ import { Art, Icon, Mascot } from '../Icon';
 import { UploadFileCard, type UploadView } from './FormLayer';
 import { api, apiDelete, apiPost, downloadBlob, errMsg, fileNameFromDisposition } from '@/lib/client-api';
 import { processAndUploadPhoto } from '@/lib/upload-client';
-import { downloadCardPng } from '@/lib/share-png';
+import { isWeChatBrowser, releaseCardPng, renderCardPng, triggerBlobDownload, type RenderedCardPng } from '@/lib/share-png';
 import {
   EMPTY_AUDIT_FILTERS,
   MS_AGES,
@@ -764,18 +764,41 @@ export function ShareLayer({
 }) {
   const [ratio, setRatio] = useState<'3:4' | '1:1'>('3:4');
   const [saving, setSaving] = useState(false);
+  /* 微信内置浏览器不支持文件下载：改为弹出生成好的 PNG，让用户长按保存到相册 */
+  const [manual, setManual] = useState<RenderedCardPng | null>(null);
+  const manualRef = useRef<RenderedCardPng | null>(null);
   const cardRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    return () => releaseCardPng(manualRef.current, 0);
+  }, []);
 
   const hasMedia = !!(card.photo || card.art);
   const showPhoto = hasMedia;
+
+  const closeManual = () => {
+    releaseCardPng(manualRef.current, 0);
+    manualRef.current = null;
+    setManual(null);
+  };
 
   const save = async () => {
     if (!cardRef.current || saving) return;
     setSaving(true);
     try {
       const plainTitle = (card.title || '分享卡片').replace(/[\\/:*?"<>|\s]+/g, '-').slice(0, 24);
-      await downloadCardPng(cardRef.current, `分享卡片-${plainTitle}-${ratio === '3:4' ? '3x4' : '1x1'}.png`);
-      toast('图片卡片已保存为 PNG', 'ok');
+      const fileName = `分享卡片-${plainTitle}-${ratio === '3:4' ? '3x4' : '1x1'}.png`;
+      const res = await renderCardPng(cardRef.current, fileName);
+      if (isWeChatBrowser()) {
+        releaseCardPng(manualRef.current, 0);
+        manualRef.current = res;
+        setManual(res);
+        toast('微信内不支持直接下载：长按图片即可保存到相册', 'info');
+        return;
+      }
+      triggerBlobDownload(res.url, res.fileName);
+      releaseCardPng(res, 60000);
+      toast('已开始下载 ' + res.fileName + '，请在浏览器的「下载」里查看', 'ok');
     } catch (e) {
       toast('生成图片失败：' + errMsg(e), 'err');
     } finally {
@@ -868,6 +891,30 @@ export function ShareLayer({
           </button>
         </div>
       </div>
+      {manual ? (
+        <div className="share-manual" id="shareManual" role="dialog" aria-modal="true" aria-label="保存图片">
+          <div className="share-manual__card">
+            <div className="share-manual__head">
+              <b>长按图片保存到相册</b>
+              <button type="button" className="icon-btn icon-btn--plain" aria-label="关闭" onClick={closeManual}>
+                <Icon name="close" size="20px" />
+              </button>
+            </div>
+            <p className="card-sub" style={{ textAlign: 'left', margin: 0 }}>
+              当前是微信内置浏览器，不能直接下载文件：<b>长按下面这张图片</b>，选择「保存图片」即可。想直接下载文件，可点右上角「···」选择在浏览器打开后再保存。
+            </p>
+            <img className="share-manual__img" src={manual.dataUrl} alt="分享卡片 PNG，长按保存" draggable={false} />
+            <div className="share-manual__foot">
+              <a className="link-btn" href={manual.url} download={manual.fileName} target="_blank" rel="noopener noreferrer">
+                仍要尝试下载 {manual.fileName}
+              </a>
+              <button type="button" className="btn btn--primary btn--sm" onClick={closeManual}>
+                完成
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -49,8 +49,9 @@ export function ShareCardDialog({
     setSavingPng(true);
     try {
       const plainTitle = (card.title || '分享卡片').replace(/[\\/:*?"<>|\s]+/g, '-').slice(0, 24);
-      await downloadCardPng(cardRef.current, `分享卡片-${plainTitle}-${ratio === '3:4' ? '3x4' : '1x1'}.png`);
-      toast('图片卡片已保存为 PNG', 'ok');
+      const fileName = `分享卡片-${plainTitle}-${ratio === '3:4' ? '3x4' : '1x1'}.png`;
+      await downloadCardPng(cardRef.current, fileName);
+      toast('已开始下载 ' + fileName + '，请在浏览器的「下载」里查看', 'ok');
     } catch (e) {
       toast('生成图片失败：' + errMsg(e), 'err');
     } finally {
