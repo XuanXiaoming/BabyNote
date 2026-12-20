@@ -721,3 +721,6 @@ dialog[open]::backdrop { animation: backdropIn 200ms var(--ease-out) both; }
 @media (prefers-reduced-motion: reduce) {
   dialog[open], .content > *, .stat-w { animation: none !important; }
 }
+
+/* 分享卡片标题：始终单行；放不下由 useFitText 自动缩小字号，极端长标题省略号兜底 */
+.share-card__title { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; min-width: 0; }

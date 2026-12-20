@@ -185,6 +185,8 @@ export interface AiDraft {
   detail: string;
   height?: number;
   weight?: number;
+  /** 睡眠草稿的结构化时间；保存时写入 records.sleep_*，备注 detail 默认为空 */
+  sleep?: { start: string; end: string; kind: string; wakes: number };
   fields: { label: string; value: string }[];
 }
 
@@ -222,15 +224,13 @@ export function normalizeDrafts(rawItems: unknown[], ctx: { today: string; now: 
       const content = String(it.content || '').trim();
       const note = String(it.note || '').trim();
       const time = normTime(it.time, ctx.now);
-      const title = ml != null ? `${feedType} ${ml} ml` : content ? `${feedType} · ${content}` : feedType;
-      const parts: string[] = [];
-      if (content) parts.push('内容：' + content);
-      if (note) parts.push(note);
+      /* 内容并入标题；备注（detail）默认留空，只有用户明确说了备注才填 */
+      const title = ml != null ? `${feedType} ${ml} ml` + (content ? ' · ' + content : '') : content ? `${feedType} · ${content}` : feedType;
       const fields: { label: string; value: string }[] = [{ label: '时间', value: time }, { label: '类型', value: feedType }];
       if (ml != null) fields.push({ label: '奶量', value: ml + ' ml' });
       if (content) fields.push({ label: '内容', value: content });
       if (note) fields.push({ label: '备注', value: note });
-      drafts.push({ key, type: 'feed', time, title, detail: parts.join(' · '), fields });
+      drafts.push({ key, type: 'feed', time, title, detail: note, fields });
     } else if (type === 'sleep') {
       const start = normTime(it.start, '');
       const end = normTime(it.end, '');
@@ -246,7 +246,6 @@ export function normalizeDrafts(rawItems: unknown[], ctx: { today: string; now: 
       const hh = Math.floor(dur / 60);
       const mm = dur % 60;
       const title = `睡眠 ${hh} 小时 ${mm} 分钟`;
-      const detail = `${start} – ${end}${kind ? ' · ' + kind : ''} · 起夜 ${wake} 次${note ? ' · ' + note : ''}`;
       const fields: { label: string; value: string }[] = [
         { label: '开始', value: start },
         { label: '结束', value: end },
@@ -255,13 +254,14 @@ export function normalizeDrafts(rawItems: unknown[], ctx: { today: string; now: 
       if (kind) fields.push({ label: '类型', value: kind });
       fields.push({ label: '起夜', value: wake + ' 次' });
       if (note) fields.push({ label: '备注', value: note });
-      drafts.push({ key, type: 'sleep', time: start, title, detail, fields });
+      /* 备注默认留空；起止时间 / 类型 / 起夜次数作为结构化字段保存，统计图表直接读取 */
+      drafts.push({ key, type: 'sleep', time: start, title, detail: note, sleep: { start, end, kind, wakes: wake }, fields });
     } else if (type === 'diaper') {
       const time = normTime(it.time, ctx.now);
       const note = String(it.note || '').trim();
       const fields: { label: string; value: string }[] = [{ label: '时间', value: time }];
       if (note) fields.push({ label: '备注', value: note });
-      drafts.push({ key, type: 'diaper', time, title: '拉便', detail: note || '已记录', fields });
+      drafts.push({ key, type: 'diaper', time, title: '拉便', detail: note, fields });
     } else if (type === 'growth') {
       const height = Number(it.height);
       const weight = Number(it.weight);
@@ -279,7 +279,7 @@ export function normalizeDrafts(rawItems: unknown[], ctx: { today: string; now: 
         type: 'growth',
         time: ctx.now,
         title,
-        detail: note || '记录日期 ' + ctx.today,
+        detail: note,
         height: hOk ? height : undefined,
         weight: wOk ? weight : undefined,
         fields,

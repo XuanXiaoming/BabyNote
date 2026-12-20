@@ -52,6 +52,7 @@ export interface ApiSettings {
   aiKeySet: boolean;
   aiKeyMasked: string;
   aiCaps: AiCaps | null;
+  statsOrder?: { desktop: string[]; mobile: string[] };
 }
 
 export interface ApiState {

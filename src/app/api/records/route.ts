@@ -42,12 +42,30 @@ export async function POST(req: Request) {
       if (w != null && w > 0) weight = w;
       if (height == null && weight == null) throw new Error('身高体重至少填写一项');
     }
+    /* 睡眠结构化字段：开始 / 结束 / 小睡或夜睡 / 起夜次数；备注 detail 可以保持为空 */
+    let sleepStart: string | null = null;
+    let sleepEnd: string | null = null;
+    let sleepKind: string | null = null;
+    let sleepWakes: number | null = null;
+    if (type === 'sleep' && body.sleep && typeof body.sleep === 'object') {
+      const sl = body.sleep as Record<string, unknown>;
+      const s = str(sl.start);
+      const e = str(sl.end);
+      if (/^\d{2}:\d{2}$/.test(s) && /^\d{2}:\d{2}$/.test(e) && s !== e) {
+        sleepStart = s;
+        sleepEnd = e;
+        const k = str(sl.kind);
+        sleepKind = k === '小睡' || k === '夜睡' ? k : null;
+        const w = num(sl.wakes);
+        sleepWakes = w != null ? Math.max(0, Math.min(12, Math.round(w))) : 0;
+      }
+    }
     const source = mapSource(body.source);
     const id = uid();
     const now = stampStr();
     run(
-      'INSERT INTO records (id, baby_id, date, time, type, title, detail, art, photo_media_id, ref_id, source, height, weight, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-      [id, babyId, date, time, type, title, detail, art, photoMediaId, null, source, height, weight, now, now],
+      'INSERT INTO records (id, baby_id, date, time, type, title, detail, art, photo_media_id, ref_id, source, height, weight, sleep_start, sleep_end, sleep_kind, sleep_wakes, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      [id, babyId, date, time, type, title, detail, art, photoMediaId, null, source, height, weight, sleepStart, sleepEnd, sleepKind, sleepWakes, now, now],
     );
     const summary = title + (detail ? ' · ' + detail.slice(0, 26) : '');
     writeAudit(auditCtxFromRequest(req), '新增', typeMeta(type).label + '记录', summary, source === 'AI' ? 'AI' : '手动');

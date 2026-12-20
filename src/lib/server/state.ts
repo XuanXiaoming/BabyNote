@@ -78,6 +78,7 @@ export function mapRecord(r: Record<string, unknown>): ApiRec {
     source: String(r.source || '手动'),
     height: r.height == null ? null : Number(r.height),
     weight: r.weight == null ? null : Number(r.weight),
+    sleep: r.sleep_start && r.sleep_end ? { start: String(r.sleep_start), end: String(r.sleep_end), kind: String(r.sleep_kind || ''), wakes: Number(r.sleep_wakes || 0) } : null,
   };
 }
 
@@ -154,8 +155,27 @@ export function getSettingsPublic(deviceId = '') {
     caps = null;
   }
   const masked = key ? key.slice(0, 3) + '••••' + key.slice(-4) : '';
+  const parseOrder = (raw: string): string[] => {
+    try {
+      const arr = JSON.parse(raw);
+      if (Array.isArray(arr)) return arr.filter((x): x is string => typeof x === 'string' && /^[a-z]+$/.test(x)).slice(0, 20);
+    } catch {
+      /* ignore */
+    }
+    return [];
+  };
   /* 设备名称按设备分别保存；未命名时返回空字符串，界面显示占位 / 「未命名设备」 */
-  return { deviceName: deviceId ? getDeviceName(deviceId) : '', aiKeySet: !!key, aiKeyMasked: masked, aiCaps: caps };
+  return {
+    deviceName: deviceId ? getDeviceName(deviceId) : '',
+    aiKeySet: !!key,
+    aiKeyMasked: masked,
+    aiCaps: caps,
+    /* 统计小组件顺序保存在服务端 settings 表：换浏览器 / 清缓存 / 微信内置浏览器也能记住 */
+    statsOrder: {
+      desktop: parseOrder(getSetting('stats_order_desktop', '')),
+      mobile: parseOrder(getSetting('stats_order_mobile', '')),
+    },
+  };
 }
 
 export function buildState(babyId?: string | null, deviceId = '') {

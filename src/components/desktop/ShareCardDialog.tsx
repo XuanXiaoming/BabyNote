@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Dialog } from '../Dialog';
 import { Art, Icon, Mascot } from '../Icon';
 import { downloadCardPng } from '@/lib/share-png';
+import { useFitText } from '@/lib/useFitText';
 import { errMsg } from '@/lib/client-api';
 import type { ToastKind } from '@/lib/data';
 
@@ -33,6 +34,8 @@ export function ShareCardDialog({
   const [ratio, setRatio] = useState<'3:4' | '1:1'>('3:4');
   const [savingPng, setSavingPng] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
+  /* 标题单行显示：放不下时自动缩小字号（20px → 最小 10px），保证卡片标题不换行 */
+  const [titleRef, titleSize] = useFitText<HTMLSpanElement>(card?.title || '', 20, 10, [ratio, open, card?.title, card?.date, babyName]);
 
   useEffect(() => {
     if (open) {
@@ -122,7 +125,9 @@ export function ShareCardDialog({
                 <Icon name="baby" size="12px" />
                 宝宝成长记 · {babyName}
               </span>
-              <span className="share-card__title">{card.title}</span>
+              <span className="share-card__title" ref={titleRef} style={{ fontSize: titleSize + 'px' }}>
+                {card.title}
+              </span>
               {card.note ? <span className="share-card__note">{card.note}</span> : null}
               <span className="share-card__kicker num">
                 {card.date}

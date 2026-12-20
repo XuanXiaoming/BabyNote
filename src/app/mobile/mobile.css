@@ -741,3 +741,8 @@ select, textarea { min-width: 0; max-width: 100%; }
 .ms-mini__title, .card-title, .ms-summary__text, .ai-draft-item, .pick-group__label, .tooth-mode__hint, .share-manual__card { overflow-wrap: anywhere; word-break: break-word; }
 .chip-row { min-width: 0; max-width: 100%; }
 .chip-row .chip, .sheet-body .chip, .form-body .chip { white-space: normal; overflow-wrap: anywhere; word-break: break-word; max-width: 100%; height: auto; min-height: 44px; padding-top: 6px; padding-bottom: 6px; line-height: 1.25; text-align: left; }
+
+/* 手机端记录编辑：日期 / 时间（或开始 / 结束、身高 / 体重）两列并排 */
+.form-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
+.form-row--2 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.form-row > .field { min-width: 0; }

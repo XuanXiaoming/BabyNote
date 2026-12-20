@@ -110,6 +110,10 @@ CREATE TABLE IF NOT EXISTS records (
   source TEXT NOT NULL DEFAULT '手动',
   height REAL,
   weight REAL,
+  sleep_start TEXT,
+  sleep_end TEXT,
+  sleep_kind TEXT,
+  sleep_wakes INTEGER,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -146,12 +150,31 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_records_ms_ref ON records(ref_id) WHERE ty
 
 const g = globalThis as unknown as { __bgDb?: DatabaseSync | null; __bgSchemaV?: number };
 /** 表结构版本：新增表 / 加列时 +1，已有连接（含开发模式热更新复用的连接）会重新执行 CREATE IF NOT EXISTS */
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
+
+/** 旧库补列：睡眠结构化字段（开始 / 结束 / 小睡或夜睡 / 起夜次数），让备注栏可以保持为空 */
+function ensureRecordColumns(db: DatabaseSync) {
+  try {
+    const have = new Set(db.prepare('PRAGMA table_info(records)').all().map((r) => String((r as { name: unknown }).name)));
+    const extra: [string, string][] = [
+      ['sleep_start', 'TEXT'],
+      ['sleep_end', 'TEXT'],
+      ['sleep_kind', 'TEXT'],
+      ['sleep_wakes', 'INTEGER'],
+    ];
+    for (const [name, type] of extra) {
+      if (!have.has(name)) db.exec('ALTER TABLE records ADD COLUMN ' + name + ' ' + type);
+    }
+  } catch {
+    /* ignore */
+  }
+}
 
 export function getDb(): DatabaseSync {
   if (g.__bgDb) {
     if (g.__bgSchemaV !== SCHEMA_VERSION) {
       g.__bgDb.exec(SCHEMA);
+      ensureRecordColumns(g.__bgDb);
       g.__bgSchemaV = SCHEMA_VERSION;
     }
     return g.__bgDb;
@@ -161,6 +184,7 @@ export function getDb(): DatabaseSync {
   db.exec('PRAGMA journal_mode = WAL;');
   db.exec('PRAGMA foreign_keys = ON;');
   db.exec(SCHEMA);
+  ensureRecordColumns(db);
   g.__bgDb = db;
   g.__bgSchemaV = SCHEMA_VERSION;
   return db;

@@ -55,7 +55,18 @@ export function computeBabyStats(records: Rec[], today: string): BabyStats {
   for (const date of weekDates) {
     const recs = records
       .filter((r) => r.type === 'sleep' && (r.date || today) === date)
-      .map((r) => ({ rec: r, p: parseSleep(r.detail || '') }))
+      .map((r) => {
+        /* 优先用结构化睡眠字段（AI 帮记 / 手机端编辑保存），老记录退回解析备注文本 */
+        if (r.sleep && r.sleep.start && r.sleep.end) {
+          const [sh, sm] = r.sleep.start.split(':').map((x) => parseInt(x, 10));
+          const [eh, em] = r.sleep.end.split(':').map((x) => parseInt(x, 10));
+          if (isFinite(sh) && isFinite(sm) && isFinite(eh) && isFinite(em)) {
+            const kindRaw = String(r.sleep.kind || '');
+            return { rec: r, p: { start: sh * 60 + sm, end: eh * 60 + em, kind: kindRaw === '小睡' || kindRaw === '夜睡' ? kindRaw : '', wakes: Math.max(0, Number(r.sleep.wakes) || 0) } };
+          }
+        }
+        return { rec: r, p: parseSleep(r.detail || '') };
+      })
       .filter((x) => !!x.p)
       .map((x) => x.p as { start: number; end: number; kind: string; wakes: number });
     if (!recs.length) continue;

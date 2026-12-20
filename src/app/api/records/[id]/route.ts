@@ -19,6 +19,10 @@ interface RecRow {
   source: string;
   height: number | null;
   weight: number | null;
+  sleep_start: string | null;
+  sleep_end: string | null;
+  sleep_kind: string | null;
+  sleep_wakes: number | null;
 }
 
 /** 编辑记录（备注、照片、标题、时间等；手机端只改备注与照片也走这里） */
@@ -57,6 +61,25 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       if (m && !get('SELECT id FROM media WHERE id = ?', [m])) throw new Error('照片不存在，请重新上传');
       next.photo_media_id = m;
     }
+    if (body.sleep !== undefined && row.type === 'sleep') {
+      if (body.sleep === null) {
+        next.sleep_start = null;
+        next.sleep_end = null;
+        next.sleep_kind = null;
+        next.sleep_wakes = null;
+      } else if (typeof body.sleep === 'object') {
+        const sl = body.sleep as Record<string, unknown>;
+        const s = str(sl.start);
+        const e = str(sl.end);
+        if (!/^\d{2}:\d{2}$/.test(s) || !/^\d{2}:\d{2}$/.test(e)) throw new Error('请填写开始时间和结束时间');
+        const k = str(sl.kind);
+        const w = num(sl.wakes);
+        next.sleep_start = s;
+        next.sleep_end = e;
+        next.sleep_kind = k === '小睡' || k === '夜睡' ? k : null;
+        next.sleep_wakes = w != null ? Math.max(0, Math.min(12, Math.round(w))) : 0;
+      }
+    }
     if (row.type === 'growth') {
       if (body.height !== undefined) next.height = num(body.height);
       if (body.weight !== undefined) next.weight = num(body.weight);
@@ -66,7 +89,10 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         if (body.weight === undefined && num(ex.weight) != null) next.weight = num(ex.weight);
       }
     }
-    run('UPDATE records SET date = ?, time = ?, title = ?, detail = ?, art = ?, photo_media_id = ?, height = ?, weight = ?, updated_at = ? WHERE id = ?', [
+    if (row.type === 'growth' && (body.height !== undefined || body.weight !== undefined) && next.height == null && next.weight == null) {
+      throw new Error('身高体重至少填写一项');
+    }
+    run('UPDATE records SET date = ?, time = ?, title = ?, detail = ?, art = ?, photo_media_id = ?, height = ?, weight = ?, sleep_start = ?, sleep_end = ?, sleep_kind = ?, sleep_wakes = ?, updated_at = ? WHERE id = ?', [
       next.date,
       next.time,
       next.title,
@@ -75,9 +101,25 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       next.photo_media_id,
       next.height,
       next.weight,
+      next.sleep_start,
+      next.sleep_end,
+      next.sleep_kind,
+      next.sleep_wakes,
       stampStr(),
       id,
     ]);
+    /* 里程碑记录与里程碑项目保持一致：编辑时间线里的里程碑，里程碑页与详情同步更新 */
+    if (row.type === 'milestone' && row.ref_id) {
+      run('UPDATE milestones SET title = ?, date = ?, time = ?, note = ?, art = ?, photo_media_id = ? WHERE id = ?', [
+        next.title,
+        next.date,
+        next.time,
+        next.detail,
+        next.art,
+        next.photo_media_id,
+        row.ref_id,
+      ]);
+    }
     if (oldMedia && oldMedia !== next.photo_media_id) removeMediaIfOrphan(oldMedia);
     if (row.type === 'milestone' && (next.title !== row.title || next.detail !== row.detail)) {
       writeAudit(auditCtxFromRequest(req), '编辑', '里程碑记录', '改为：' + next.title + (next.detail ? ' · ' + next.detail.slice(0, 26) : ''), '手动');
@@ -89,6 +131,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       if (next.time !== row.time) changed.push('时间改为 ' + next.time);
       if (next.date !== row.date) changed.push('日期改为 ' + next.date);
       if (next.art !== row.art && next.art) changed.push('改用示例照片');
+      if (next.height !== row.height || next.weight !== row.weight) changed.push('身高体重数据已更新');
       writeAudit(auditCtxFromRequest(req), '编辑', typeMeta(next.type as RecType).label + '记录', next.title + '：' + (changed.length ? changed.join('、') : '修改记录'), '手动');
     }
     return json({ ok: true });

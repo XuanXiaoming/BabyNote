@@ -130,6 +130,15 @@ export interface Rec {
   /** 身高体重记录（统计图表用） */
   height?: number | null;
   weight?: number | null;
+  /** 睡眠结构化字段：不依赖备注文本，备注栏可以为空 */
+  sleep?: SleepMeta | null;
+}
+
+export interface SleepMeta {
+  start: string;
+  end: string;
+  kind: '' | '小睡' | '夜睡' | string;
+  wakes: number;
 }
 
 export interface ToothRecord {

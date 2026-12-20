@@ -14,6 +14,7 @@ export interface AiDraft {
   detail: string;
   height?: number;
   weight?: number;
+  sleep?: { start: string; end: string; kind: string; wakes: number };
   fields: { label: string; value: string }[];
 }
 

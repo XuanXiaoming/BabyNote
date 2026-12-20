@@ -6,6 +6,7 @@ import { UploadFileCard, type UploadView } from './FormLayer';
 import { api, apiDelete, apiPost, downloadBlob, errMsg, fileNameFromDisposition } from '@/lib/client-api';
 import { processAndUploadPhoto } from '@/lib/upload-client';
 import { isWeChatBrowser, releaseCardPng, renderCardPng, triggerBlobDownload, type RenderedCardPng } from '@/lib/share-png';
+import { useFitText } from '@/lib/useFitText';
 import {
   EMPTY_AUDIT_FILTERS,
   MS_AGES,
@@ -768,6 +769,8 @@ export function ShareLayer({
   const [manual, setManual] = useState<RenderedCardPng | null>(null);
   const manualRef = useRef<RenderedCardPng | null>(null);
   const cardRef = useRef<HTMLDivElement>(null);
+  /* 标题单行显示：放不下时自动缩小字号（3:4 最大 21px，1:1 最大 18px，最小 10px） */
+  const [titleRef, titleSize] = useFitText<HTMLSpanElement>(card.title || '', ratio === '1:1' ? 18 : 21, 10, [ratio, card.title, babyName]);
 
   useEffect(() => {
     return () => releaseCardPng(manualRef.current, 0);
@@ -858,7 +861,9 @@ export function ShareLayer({
                     <Icon name="baby" size="13px" />
                     宝宝成长记 · {babyName}
                   </span>
-                  <span className="share-card__title">{card.title}</span>
+                  <span className="share-card__title" ref={titleRef} style={{ fontSize: titleSize + 'px' }}>
+                    {card.title}
+                  </span>
                   {card.note ? <span className="share-card__note">{card.note}</span> : null}
                   <span className="share-card__date">
                     <Icon name="clock" size="12px" />
@@ -920,8 +925,41 @@ export function ShareLayer({
 }
 
 /* ============================================================
-   记录详情（全屏弹层）：查看完整内容与照片；编辑备注和照片；右上角分享
+   记录详情（全屏弹层）：查看完整内容与照片；编辑日期 / 时间 / 标题 / 类型对应数据 / 备注 / 照片；右上角分享
    ============================================================ */
+
+export interface RecordEditPatch {
+  date: string;
+  time: string;
+  title: string;
+  detail: string;
+  art: string | null;
+  photoMediaId: string | null;
+  height?: number | null;
+  weight?: number | null;
+  sleep?: { start: string; end: string; kind: string; wakes: number } | null;
+}
+
+/** 从记录里解析睡眠字段（优先结构化字段，老数据退回解析备注里的时间段） */
+function parseSleepForEdit(rec: Rec): { start: string; end: string; kind: string; wake: number; note: string } {
+  const src = rec.detail || '';
+  const meta = rec.sleep;
+  if (meta && meta.start && meta.end) {
+    const kind = meta.kind === '小睡' || meta.kind === '夜睡' ? meta.kind : '';
+    return { start: meta.start, end: meta.end, kind, wake: Math.max(0, Number(meta.wakes) || 0), note: src };
+  }
+  const m = src.match(/(\d{1,2}):(\d{2})\s*[–-]\s*(\d{1,2}):(\d{2})/);
+  const km = src.match(/·\s*(小睡|夜睡)/);
+  const wm = src.match(/起夜\s*(\d+)\s*次/);
+  const nm = src.match(/起夜\s*\d+\s*次\s*·\s*([\s\S]*)$/);
+  const pad = (h: string) => (h.length < 2 ? '0' + h : h);
+  const start = m ? pad(m[1]) + ':' + m[2] : rec.time || '';
+  const end = m ? pad(m[3]) + ':' + m[4] : '';
+  const kind = km && (km[1] === '小睡' || km[1] === '夜睡') ? km[1] : '';
+  const wake = wm ? parseInt(wm[1], 10) || 0 : 0;
+  const note = nm ? nm[1].trim() : m ? '' : src;
+  return { start, end, kind, wake, note };
+}
 
 export function RecordDetailLayer({
   rec,
@@ -936,7 +974,7 @@ export function RecordDetailLayer({
   babyName: string;
   onClose: () => void;
   onDelete: () => void;
-  onSaved: (detail: string, art: string | null, photoMediaId: string | null) => Promise<void>;
+  onSaved: (patch: RecordEditPatch) => Promise<void>;
   onShare: () => void;
   toast: (msg: string, kind?: ToastKind) => void;
 }) {
@@ -945,7 +983,16 @@ export function RecordDetailLayer({
   const hasMedia = !!(rec.photo || rec.media);
 
   const [editing, setEditing] = useState(false);
+  const [editDate, setEditDate] = useState(rec.date || TODAY);
+  const [editTime, setEditTime] = useState(rec.time || '');
+  const [editTitle, setEditTitle] = useState(rec.title || '');
   const [editDetail, setEditDetail] = useState(rec.detail || '');
+  const [editHeight, setEditHeight] = useState(rec.height != null ? String(rec.height) : '');
+  const [editWeight, setEditWeight] = useState(rec.weight != null ? String(rec.weight) : '');
+  const [sleepStart, setSleepStart] = useState('');
+  const [sleepEnd, setSleepEnd] = useState('');
+  const [sleepKind, setSleepKind] = useState('');
+  const [sleepWake, setSleepWake] = useState(0);
   const [photoUrl, setPhotoUrl] = useState<string | null>(rec.photo || null);
   const [photoId, setPhotoId] = useState<string | null>(rec.photoId || null);
   const [art, setArt] = useState<string | null>(rec.photoId ? null : rec.media || null);
@@ -961,7 +1008,17 @@ export function RecordDetailLayer({
   }, []);
 
   const startEdit = () => {
-    setEditDetail(rec.detail || '');
+    const sp = parseSleepForEdit(rec);
+    setEditDate(rec.date || TODAY);
+    setEditTime(rec.time || '');
+    setEditTitle(rec.title || '');
+    setEditDetail(rec.type === 'sleep' ? sp.note : rec.detail || '');
+    setEditHeight(rec.height != null ? String(rec.height) : '');
+    setEditWeight(rec.weight != null ? String(rec.weight) : '');
+    setSleepStart(sp.start);
+    setSleepEnd(sp.end);
+    setSleepKind(sp.kind);
+    setSleepWake(sp.wake);
     setPhotoUrl(rec.photo || null);
     setPhotoId(rec.photoId || null);
     setArt(rec.photoId ? null : rec.media || null);
@@ -997,9 +1054,73 @@ export function RecordDetailLayer({
       toast('照片还在上传中，请稍候', 'info');
       return;
     }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(editDate)) {
+      toast('请选择记录日期', 'err');
+      return;
+    }
+    const patch: RecordEditPatch = {
+      date: editDate,
+      time: editTime,
+      title: editTitle.trim(),
+      detail: editDetail.trim(),
+      art: photoId ? null : art,
+      photoMediaId: photoId || null,
+    };
+    if (rec.type === 'growth') {
+      const h = editHeight.trim() === '' ? null : Number(editHeight);
+      const w = editWeight.trim() === '' ? null : Number(editWeight);
+      if (h != null && !(h > 0)) {
+        toast('身高需要是大于 0 的数字', 'err');
+        return;
+      }
+      if (w != null && !(w > 0)) {
+        toast('体重需要是大于 0 的数字', 'err');
+        return;
+      }
+      if (h == null && w == null) {
+        toast('身高和体重至少填写一项', 'err');
+        return;
+      }
+      if (!/^\d{2}:\d{2}$/.test(editTime)) {
+        toast('请选择记录时间', 'err');
+        return;
+      }
+      patch.height = h;
+      patch.weight = w;
+      patch.title = [h != null ? `身高 ${h} cm` : '', w != null ? `体重 ${w} kg` : ''].filter(Boolean).join(' · ');
+    } else if (rec.type === 'sleep') {
+      if (!/^\d{2}:\d{2}$/.test(sleepStart) || !/^\d{2}:\d{2}$/.test(sleepEnd)) {
+        toast('请选择开始时间和结束时间', 'err');
+        return;
+      }
+      const sm = parseInt(sleepStart.slice(0, 2), 10) * 60 + parseInt(sleepStart.slice(3, 5), 10);
+      const em = parseInt(sleepEnd.slice(0, 2), 10) * 60 + parseInt(sleepEnd.slice(3, 5), 10);
+      let dur = em - sm;
+      if (dur < 0) dur += 24 * 60;
+      if (dur <= 0) {
+        toast('结束时间不能与开始时间相同', 'err');
+        return;
+      }
+      const hh = Math.floor(dur / 60);
+      const mm = dur % 60;
+      const kind = sleepKind === '小睡' || sleepKind === '夜睡' ? sleepKind : '';
+      patch.time = sleepStart;
+      patch.title = `睡眠 ${hh} 小时 ${mm} 分钟`;
+      patch.detail = editDetail.trim();
+      patch.sleep = { start: sleepStart, end: sleepEnd, kind, wakes: sleepWake };
+    } else {
+      if (!/^\d{2}:\d{2}$/.test(editTime)) {
+        toast('请选择记录时间', 'err');
+        return;
+      }
+      if (!patch.title) {
+        toast('记录标题不能为空', 'err');
+        return;
+      }
+    }
     setSaving(true);
     try {
-      await onSaved(editDetail.trim(), photoId ? null : art, photoId || null);
+      await onSaved(patch);
       if (alive.current) {
         setEditing(false);
         setUpload(null);
@@ -1040,6 +1161,86 @@ export function RecordDetailLayer({
           <>
             <div className="form-scroll">
               <div className="form-body" id="recordEditBody">
+                <div className={rec.type === 'sleep' ? 'form-row' : 'form-row form-row--2'}>
+                  <div className="field">
+                    <label htmlFor="editDate">日期</label>
+                    <input className="input" type="date" id="editDate" max={TODAY} value={editDate} onChange={(e) => setEditDate(e.target.value)} />
+                  </div>
+                  {rec.type !== 'sleep' ? (
+                    <div className="field">
+                      <label htmlFor="editTime">时间</label>
+                      <input className="input" type="time" id="editTime" value={editTime} onChange={(e) => setEditTime(e.target.value)} />
+                    </div>
+                  ) : null}
+                </div>
+                {rec.type === 'sleep' ? (
+                  <>
+                    <div className="form-row form-row--2">
+                      <div className="field">
+                        <label htmlFor="editSleepStart">开始时间 *</label>
+                        <input className="input" type="time" id="editSleepStart" value={sleepStart} onChange={(e) => setSleepStart(e.target.value)} />
+                      </div>
+                      <div className="field">
+                        <label htmlFor="editSleepEnd">结束时间 *</label>
+                        <input className="input" type="time" id="editSleepEnd" value={sleepEnd} onChange={(e) => setSleepEnd(e.target.value)} />
+                      </div>
+                    </div>
+                    <div className="field">
+                      <span className="field-label">睡眠类型（可选）</span>
+                      <div className="chip-row" role="group" aria-label="睡眠类型">
+                        {(['', '小睡', '夜睡'] as const).map((k) => (
+                          <button key={k || 'none'} type="button" className="chip" aria-pressed={sleepKind === k} onClick={() => setSleepKind(k)}>
+                            {k || '不标记'}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="field">
+                      <span className="field-label">起夜次数</span>
+                      <div className="stepper" role="group" aria-label="起夜次数">
+                        <button type="button" className="stepper__btn" aria-label="减少起夜次数" onClick={() => setSleepWake((w) => Math.max(0, w - 1))}>
+                          −
+                        </button>
+                        <span className="stepper__val" id="editSleepWake">
+                          {sleepWake}
+                        </span>
+                        <button type="button" className="stepper__btn" aria-label="增加起夜次数" onClick={() => setSleepWake((w) => Math.min(12, w + 1))}>
+                          +
+                        </button>
+                      </div>
+                    </div>
+                  </>
+                ) : null}
+                {rec.type === 'growth' ? (
+                  <div className="form-row form-row--2">
+                    <div className="field">
+                      <label htmlFor="editHeight">身高（cm）</label>
+                      <input className="input" type="number" inputMode="decimal" step="0.1" min="0" id="editHeight" placeholder="例如 75" value={editHeight} onChange={(e) => setEditHeight(e.target.value)} />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="editWeight">体重（kg）</label>
+                      <input className="input" type="number" inputMode="decimal" step="0.01" min="0" id="editWeight" placeholder="例如 10.4" value={editWeight} onChange={(e) => setEditWeight(e.target.value)} />
+                    </div>
+                  </div>
+                ) : null}
+                {rec.type === 'feed' || rec.type === 'diaper' || rec.type === 'note' || rec.type === 'milestone' ? (
+                  <div className="field">
+                    <label htmlFor="editTitle">标题 *</label>
+                    <input className="input" id="editTitle" maxLength={80} value={editTitle} placeholder="记录标题" onChange={(e) => setEditTitle(e.target.value)} />
+                  </div>
+                ) : null}
+                {rec.type === 'growth' || rec.type === 'sleep' ? (
+                  <div className="inline-note inline-note--mint">
+                    <span>
+                      <Icon name="info" size="16px" />
+                    </span>
+                    <span>
+                      {rec.type === 'growth'
+                        ? '保存后标题会自动按身高体重重新生成（身高 x cm · 体重 y kg），统计曲线同步更新。'
+                        : '保存后标题与睡眠作息时间轴会自动按起止时间、小睡 / 夜睡、起夜次数重新计算。'}
+                    </span>
+                  </div>
+                ) : null}
                 <div className="field">
                   <span className="field-label">照片</span>
                   <div className="media-pick">
@@ -1110,16 +1311,20 @@ export function RecordDetailLayer({
                   </div>
                 </div>
                 <div className="field">
-                  <label htmlFor="editDetail">备注内容</label>
+                  <label htmlFor="editDetail">{rec.type === 'note' ? '内容 / 备注' : '备注（可选）'}</label>
                   <textarea
                     className="textarea"
                     id="editDetail"
                     rows={5}
-                    placeholder="写下这条记录的备注…"
+                    placeholder={rec.type === 'note' ? '写下这条备注的内容…' : '备注（可选）…'}
                     value={editDetail}
                     onChange={(e) => setEditDetail(e.target.value)}
                   />
-                  <span className="hint">这里只能修改备注内容和照片；标题、时间、类型请到桌面端时间线里编辑。</span>
+                  <span className="hint">
+                    {rec.type === 'milestone'
+                      ? '保存后会同步更新对应的里程碑项目（日期、时间、标题、备注、照片）。'
+                      : '日期、时间、标题、对应数据、备注与照片都会写回这条记录；记录类型不可更改。'}
+                  </span>
                 </div>
               </div>
             </div>
@@ -1182,12 +1387,23 @@ export function RecordDetailLayer({
                   <span>
                     <Icon name="info" size="16px" />
                   </span>
-                  <span>可以点右上角的“分享”把这条记录生成图片卡片；点下面的“编辑”修改备注或照片。</span>
+                  <span>可以点右上角的“分享”把这条记录生成图片卡片；点下面的“编辑”修改日期、时间、标题、数据、备注或照片。</span>
                 </div>
               </div>
             </div>
             <div className="form-foot form-foot--split" id="recordFoot">
-              <button type="button" className="btn btn--primary" id="recordEditBtn" onClick={startEdit}>
+              <button
+                type="button"
+                className="btn btn--primary"
+                id="recordEditBtn"
+                onClick={() => {
+                  if (rec.type === 'tooth') {
+                    toast('出牙记录请在底部「+ → 出牙」里调整牙位与日期', 'info');
+                    return;
+                  }
+                  startEdit();
+                }}
+              >
                 <Icon name="pencil" size="17px" />
                 编辑
               </button>

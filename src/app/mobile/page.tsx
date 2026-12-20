@@ -166,7 +166,11 @@ export default function MobilePage() {
   const [vacBusyId, setVacBusyId] = useState<string | null>(null);
   /* 时间线向下滚动后显示「回到顶部」悬浮按钮 */
   const [showTop, setShowTop] = useState(false);
-  const statOrder = useWidgetOrder<StatWidgetId>('bg_stats_order_mobile_v1', STAT_WIDGET_DEFAULT);
+  const statOrder = useWidgetOrder<StatWidgetId>('bg_stats_order_mobile_v1', STAT_WIDGET_DEFAULT, settings?.statsOrder?.mobile, (order) => {
+    apiPatch('/api/settings', { widgetOrder: { scope: 'mobile', order } }).catch(() => {
+      /* 网络失败时至少保留本机 localStorage 顺序 */
+    });
+  });
 
   const [backupRunning, setBackupRunning] = useState(false);
   const [statsRefreshing, setStatsRefreshing] = useState(false);
@@ -540,6 +544,7 @@ export default function MobilePage() {
           detail: d.detail,
           height: d.height,
           weight: d.weight,
+          sleep: d.sleep,
           source: 'AI',
         });
         n++;
@@ -1752,8 +1757,8 @@ export default function MobilePage() {
                 closeLayer('recordLayer');
                 deleteRecord(id);
               }}
-              onSaved={async (detail, art, photoMediaId) => {
-                await apiPatch('/api/records/' + detailRec.id, { detail, art, photoMediaId });
+              onSaved={async (patch) => {
+                await apiPatch('/api/records/' + detailRec.id, patch);
                 await refresh();
               }}
               onShare={() => openShareForRec(detailRec)}

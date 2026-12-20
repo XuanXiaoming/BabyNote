@@ -242,7 +242,11 @@ export default function DesktopPage() {
   const [shareDlg, setShareDlg] = useState<{ kind: 'milestone' | 'record'; id: string } | null>(null);
   /* 审计日志按需加载：进入审计页时才请求 /api/audit */
   const [audit, setAudit] = useState<AuditEntry[]>([]);
-  const statOrder = useWidgetOrder<StatWidgetId>('bg_stats_order_desktop_v1', STAT_WIDGET_DEFAULT);
+  const statOrder = useWidgetOrder<StatWidgetId>('bg_stats_order_desktop_v1', STAT_WIDGET_DEFAULT, settings?.statsOrder?.desktop, (order) => {
+    apiPatch('/api/settings', { widgetOrder: { scope: 'desktop', order } }).catch(() => {
+      /* 网络失败时至少保留本机 localStorage 顺序 */
+    });
+  });
 
   const dialogSeq = useRef(0);
   const exportTimer = useRef<number | null>(null);
