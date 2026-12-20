@@ -6,6 +6,9 @@ services:
     environment:
       - TZ=${TZ:-Asia/Shanghai}
       - DATA_DIR=/app/data
+      # 显式指定监听地址：部分 Docker/Compose 会把 HOSTNAME 覆盖成容器 ID，导致只监听容器 IP、127.0.0.1 健康检查失败
+      - HOSTNAME=0.0.0.0
+      - PORT=3000
     volumes:
       # 数据卷：SQLite 数据库 app.db、上传的图片 media/、备份 backups/
       - bg_data:/app/data
