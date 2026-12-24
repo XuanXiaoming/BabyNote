@@ -724,3 +724,15 @@ dialog[open]::backdrop { animation: backdropIn 200ms var(--ease-out) both; }
 
 /* 分享卡片标题：始终单行；放不下由 useFitText 自动缩小字号，极端长标题省略号兜底 */
 .share-card__title { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; min-width: 0; }
+
+/* 统计页「牙齿成长」只读小组件：复用出牙记录里的圆形牙弓，嵌在统计卡片内去掉内层卡片边框与自带标题 */
+.stat-tooth .tooth-card { border: 0; box-shadow: none; background: transparent; padding: 0; gap: 8px; }
+.stat-tooth .tooth-card__head { display: none; }
+.stat-tooth .tooth-card__title { font-size: 18px; }
+.stat-tooth .mouth { max-width: 320px; }
+.stat-tooth .tooth--ro { cursor: default; pointer-events: none; }
+.stat-tooth .tooth--ro.is-on { background: var(--mint); border-color: var(--mint-ink); color: var(--mint-ink); box-shadow: 2px 3px 0 var(--shadow), inset 0 0 0 2px color-mix(in srgb, var(--surface) 55%, transparent); }
+.stat-tooth .tooth--ro.is-on::after { content: ""; position: absolute; right: -4px; bottom: -4px; width: 16px; height: 16px; border-radius: 50%; background: var(--mint-ink); border: 1.5px solid var(--surface); }
+.stat-tooth .tooth--ro.is-on .tooth__chk { display: block; position: absolute; right: -1px; bottom: -1px; color: var(--surface); z-index: 2; }
+.stat-tooth .tooth--ro .tooth__chk { display: none; }
+.stat-tooth .tooth--ro.is-on .tooth__chk { display: block; }

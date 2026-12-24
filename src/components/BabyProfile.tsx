@@ -36,7 +36,7 @@ interface BabyProfileProps {
 
 /**
  * 宝宝档案页（桌面端为工作台内一页，手机端为全屏层）：
- * 编辑头像、昵称、性别、出生日期、血型；管理出生证明等关键图片（点击放大、再点缩小）；底部可删除宝宝。
+ * 编辑头像、昵称、性别、出生日期、血型；管理出生证明等重要资料（点击放大、再点缩小）；底部可删除宝宝。
  */
 export function BabyProfile({ mode, baby, today, onBack, onSaved, onDeleted, toast }: BabyProfileProps) {
   const isNew = !baby;
@@ -292,10 +292,10 @@ export function BabyProfile({ mode, baby, today, onBack, onSaved, onDeleted, toa
     <section className="card set-card profile-card">
       <h3>
         <Icon name="file" size="20px" />
-        关键图片
+        重要资料
         <span className="badge badge--muted">{docs.length} 张</span>
       </h3>
-      <p className="card-sub">出生证明、疫苗本、医保卡等关键图片。点击图片放大，再点一下缩小。</p>
+      <p className="card-sub">出生证明、疫苗本、医保卡等重要资料。点击图片放大，再点一下缩小。</p>
       {isNew ? (
         <div className="inline-note">
           <span>
@@ -330,7 +330,7 @@ export function BabyProfile({ mode, baby, today, onBack, onSaved, onDeleted, toa
               type="file"
               accept="image/*"
               className="sr-only"
-              aria-label="选择关键图片"
+              aria-label="选择重要资料"
               onChange={(e) => {
                 addDoc(e.target.files && e.target.files[0]);
                 e.target.value = '';
@@ -341,8 +341,8 @@ export function BabyProfile({ mode, baby, today, onBack, onSaved, onDeleted, toa
             <div className="doc-grid">
               {docs.map((doc) => (
                 <div key={doc.id} className="doc-card">
-                  <button type="button" className="doc-card__img" onClick={() => setZoom({ src: doc.url, alt: doc.title || '关键图片' })} aria-label={'放大查看 ' + (doc.title || '图片')}>
-                    <img src={doc.url} alt={doc.title || '关键图片'} loading="lazy" />
+                  <button type="button" className="doc-card__img" onClick={() => setZoom({ src: doc.url, alt: doc.title || '重要资料' })} aria-label={'放大查看 ' + (doc.title || '图片')}>
+                    <img src={doc.url} alt={doc.title || '重要资料'} loading="lazy" />
                     <span className="doc-card__zoom">
                       <Icon name="eye" size="14px" />
                       点击放大
@@ -382,7 +382,7 @@ export function BabyProfile({ mode, baby, today, onBack, onSaved, onDeleted, toa
               <span style={{ width: 110 }} aria-hidden="true">
                 <Mascot kind="rabbit" size={84} />
               </span>
-              <span className="empty__title">还没有关键图片</span>
+              <span className="empty__title">还没有重要资料</span>
               <span style={{ fontSize: 13 }}>填好标题，点“选择图片”上传出生证明等图片。</span>
             </div>
           )}
@@ -399,7 +399,7 @@ export function BabyProfile({ mode, baby, today, onBack, onSaved, onDeleted, toa
       </h3>
       {!confirmDelete ? (
         <>
-          <p className="card-sub">删除后会同时移除该宝宝的全部记录、里程碑、出牙记录、疫苗、头像与关键图片文件，且无法恢复（只能从旧备份找回）。</p>
+          <p className="card-sub">删除后会同时移除该宝宝的全部记录、里程碑、出牙记录、疫苗、头像与重要资料文件，且无法恢复（只能从旧备份找回）。</p>
           <div>
             <button type="button" className="btn btn--danger btn--sm" id="babyDeleteBtn" onClick={() => setConfirmDelete(true)}>
               <Icon name="trash" size="15px" />
@@ -414,7 +414,7 @@ export function BabyProfile({ mode, baby, today, onBack, onSaved, onDeleted, toa
               <Icon name="alert" size="16px" />
             </span>
             <span>
-              确认删除「{baby.name}」？它的全部记录、里程碑、疫苗、{docs.length} 张关键图片和头像照片会一起从数据库与磁盘删除。
+              确认删除「{baby.name}」？它的全部记录、里程碑、疫苗、{docs.length} 张重要资料和头像照片会一起从数据库与磁盘删除。
             </span>
           </div>
           <div className="od-cluster" style={{ '--od-gap': '8px' } as CSSProperties}>
@@ -485,7 +485,7 @@ export function BabyProfile({ mode, baby, today, onBack, onSaved, onDeleted, toa
         <div className="page-head">
           <div>
             <h2>{isNew ? '添加宝宝' : '宝宝档案'}</h2>
-            <p>{isNew ? '填好基本信息后创建档案，系统会自动带上疫苗与里程碑模板' : '编辑头像、昵称、性别、出生日期、血型，管理出生证明等关键图片'}</p>
+            <p>{isNew ? '填好基本信息后创建档案，系统会自动带上疫苗与里程碑模板' : '编辑头像、昵称、性别、出生日期、血型，管理出生证明等重要资料'}</p>
           </div>
           <div className="page-head__actions">
             <button type="button" className="btn btn--ghost" id="profileBackTop" onClick={onBack}>

@@ -12,6 +12,7 @@ import type { ShareCardInfo } from '@/components/desktop/ShareCardDialog';
 import { DatePickButton } from '@/components/DatePickButton';
 import { PillSelect } from '@/components/PillSelect';
 import { WidgetTools } from '@/components/WidgetTools';
+import { ToothPanel } from '@/components/ToothPanel';
 
 /* 按需加载：弹窗、图表、档案页、分享窗口体积较大，只在真正打开对应界面时才下载对应 chunk，减小首屏 JS */
 const DesktopLineChart = dynamic(() => import('@/components/Charts').then((m) => m.DesktopLineChart), { ssr: false });
@@ -81,15 +82,16 @@ const NAV_SYS: { key: PageKey; icon: string; label: string }[] = [
   { key: 'settings', icon: 'settings', label: '设置' },
 ];
 
-type StatWidgetId = 'vaccine' | 'height' | 'weight' | 'sleep' | 'feed' | 'diaper' | 'milestone';
+type StatWidgetId = 'vaccine' | 'height' | 'weight' | 'sleep' | 'feed' | 'diaper' | 'teeth' | 'milestone';
 const STAT_WIDGETS: { id: StatWidgetId; name: string; span: 12 | 6 | 4 }[] = [
   { id: 'vaccine', name: '疫苗接种情况', span: 12 },
   { id: 'height', name: '身高曲线', span: 6 },
   { id: 'weight', name: '体重曲线', span: 6 },
-  { id: 'sleep', name: '睡眠作息时间轴', span: 12 },
+  { id: 'sleep', name: '睡眠作息', span: 12 },
   { id: 'feed', name: '喂养次数', span: 4 },
   { id: 'diaper', name: '排便次数', span: 4 },
-  { id: 'milestone', name: '里程碑时间线', span: 4 },
+  { id: 'teeth', name: '牙齿成长', span: 4 },
+  { id: 'milestone', name: '里程碑', span: 12 },
 ];
 const STAT_WIDGET_DEFAULT = STAT_WIDGETS.map((w) => w.id);
 
@@ -242,11 +244,17 @@ export default function DesktopPage() {
   const [shareDlg, setShareDlg] = useState<{ kind: 'milestone' | 'record'; id: string } | null>(null);
   /* 审计日志按需加载：进入审计页时才请求 /api/audit */
   const [audit, setAudit] = useState<AuditEntry[]>([]);
-  const statOrder = useWidgetOrder<StatWidgetId>('bg_stats_order_desktop_v1', STAT_WIDGET_DEFAULT, settings?.statsOrder?.desktop, (order) => {
-    apiPatch('/api/settings', { widgetOrder: { scope: 'desktop', order } }).catch(() => {
-      /* 网络失败时至少保留本机 localStorage 顺序 */
-    });
-  });
+  const statOrder = useWidgetOrder<StatWidgetId>(
+    'bg_stats_order_desktop_v1',
+    STAT_WIDGET_DEFAULT,
+    settings?.statsOrder?.desktop,
+    (order) => {
+      apiPatch('/api/settings', { widgetOrder: { scope: 'desktop', order } }).catch(() => {
+        /* 网络失败时至少保留本机 localStorage 顺序 */
+      });
+    },
+    { teeth: 'milestone' },
+  );
 
   const dialogSeq = useRef(0);
   const exportTimer = useRef<number | null>(null);
@@ -1317,7 +1325,7 @@ export default function DesktopPage() {
       if (id === 'sleep') {
         return (
           <section className="card chart-card" data-card="sleep">
-            {head('sleep', '睡眠作息时间轴', '最近 7 天 · 每行一天（12:00 → 次日 12:00）')}
+            {head('sleep', '睡眠作息', '最近 7 天 · 每行一天（12:00 → 次日 12:00）')}
             <div className="legend">
               <span>
                 <i style={{ background: 'var(--blue)' }} />
@@ -1363,9 +1371,18 @@ export default function DesktopPage() {
           </section>
         );
       }
+      if (id === 'teeth') {
+        return (
+          <section className="card chart-card stat-tooth" data-card="teeth">
+            {head('teeth', '牙齿成长', '已长 ' + baby.teeth + ' / 20 颗')}
+            <ToothPanel baby={baby} sel={[]} onSelChange={() => {}} menuId={null} onMenuChange={() => {}} onAdd={() => {}} onDelete={() => {}} onDateChange={() => {}} toast={toast} layout="stack" readOnly />
+            <p className="card-sub">{baby.teeth ? '点「新增记录 → 出牙」可修改萌出日期或删除记录。' : '还没有萌出记录 · 点右上角「新增记录 → 出牙」记下第一颗小牙。'}</p>
+          </section>
+        );
+      }
       return (
         <section className="card chart-card" data-card="milestone">
-          {head('milestone', '里程碑时间线', '最近 5 个')}
+          {head('milestone', '里程碑', '最近 5 个')}
           {recordedMs().length ? (
             <div>
               {recordedMs()
@@ -1724,7 +1741,7 @@ export default function DesktopPage() {
               <li>
                 <Icon name="check" size="16px" />
                 <span>
-                  <b>data.json</b>：宝宝档案、记录、里程碑、出牙、疫苗、关键图片（保留原 id）
+                  <b>data.json</b>：宝宝档案、记录、里程碑、出牙、疫苗、重要资料（保留原 id）
                 </span>
               </li>
               <li>
@@ -2584,9 +2601,12 @@ export default function DesktopPage() {
           baby={baby}
           onClose={() => setRecDlg(null)}
           onSave={saveRecordDialog}
-          onToothDone={() => {
+          onToothDone={async () => {
             setRecDlg(null);
-            toast('出牙记录已更新：' + baby.name + ' 已长 ' + baby.teeth + '/20 颗', 'ok');
+            const s = await refresh();
+            const b = s?.baby;
+            const cnt = b ? b.teethRecords.reduce((sum, r) => sum + r.idx.length, 0) : 0;
+            toast('出牙记录已更新：' + (b?.name || baby.name) + ' 已长 ' + cnt + '/20 颗', 'ok');
           }}
           onToothAdd={addTeeth}
           onToothDelete={deleteTooth}

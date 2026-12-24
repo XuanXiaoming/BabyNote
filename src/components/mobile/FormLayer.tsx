@@ -5,7 +5,7 @@ import { Art, Icon } from '../Icon';
 import { ToothPanel } from '../ToothPanel';
 import { processAndUploadPhoto, uploadMedia, compressImage } from '@/lib/upload-client';
 import { errMsg } from '@/lib/client-api';
-import { TODAY, nowTime, type MilestoneItem, type RecType, type ToastKind } from '@/lib/data';
+import { TODAY, nowTime, toothErupted, type MilestoneItem, type RecType, type ToastKind } from '@/lib/data';
 import type { MobileBaby } from './types';
 
 export interface MobileSaveRec {
@@ -101,7 +101,7 @@ interface FormLayerProps {
   onSaved: (rec: MobileSaveRec) => Promise<void> | void;
   /** 出牙「完成」 */
   onToothDone: () => void;
-  onToothAdd: (idxs: number[]) => void;
+  onToothAdd: (idxs: number[]) => void | Promise<void>;
   onToothDelete: (id: string) => void;
   onToothDate: (id: string, date: string) => void;
   toast: (msg: string, kind?: ToastKind) => void;
@@ -142,6 +142,7 @@ export function FormLayer({ request, baby, onClose, onSaved, onToothDone, onToot
   /* 出牙 */
   const [toothSel, setToothSel] = useState<number[]>([]);
   const [toothMenuId, setToothMenuId] = useState<string | null>(null);
+  const [toothBusy, setToothBusy] = useState(false);
 
   const mfFileRef = useRef<HTMLInputElement>(null);
   const mlFileRef = useRef<HTMLInputElement>(null);
@@ -803,6 +804,27 @@ export function FormLayer({ request, baby, onClose, onSaved, onToothDone, onToot
 
   const title = type === 'tooth' ? '记录出牙' : FORM_TITLES[type] || '记录';
 
+  /* 底部主按钮：选中了牙位就先真正写入出牙记录再收起；没选任何牙位则只是收起 */
+  const toothDoneClick = async () => {
+    if (toothBusy) return;
+    const erupted = toothErupted(baby.teethRecords);
+    const pick = toothSel.filter((i) => !erupted[i]);
+    if (!pick.length) {
+      onToothDone();
+      return;
+    }
+    setToothBusy(true);
+    try {
+      await onToothAdd(pick);
+      setToothSel([]);
+      onToothDone();
+    } catch {
+      /* 父级已经弹出错误提示，保留选中方便重试 */
+    } finally {
+      if (alive.current) setToothBusy(false);
+    }
+  };
+
   return (
     <div className="layer layer--full" id="formLayer">
       <div className="layer__panel" role="dialog" aria-modal="true" aria-labelledby="formTitle">
@@ -823,9 +845,9 @@ export function FormLayer({ request, baby, onClose, onSaved, onToothDone, onToot
             {type === 'tooth' ? '收起' : '取消'}
           </button>
           {type === 'tooth' ? (
-            <button type="button" className="btn btn--primary" id="toothDone" onClick={onToothDone}>
-              <Icon name="check" size="18px" />
-              完成
+            <button type="button" className="btn btn--primary" id="toothDone" disabled={toothBusy} onClick={() => void toothDoneClick()}>
+              {toothBusy ? <span className="spin" style={{ display: 'inline-flex' }}><Icon name="refresh" size="18px" /></span> : <Icon name="check" size="18px" />}
+              {toothBusy ? '正在记录…' : toothSel.length ? '记录选中的 ' + toothSel.length + ' 颗' : '完成'}
             </button>
           ) : (
             <button type="button" className="btn btn--primary" id="formSave" disabled={saving} onClick={saveClick}>

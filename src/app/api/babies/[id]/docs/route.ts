@@ -4,7 +4,7 @@ import { mapDoc } from '@/lib/server/state';
 
 export const dynamic = 'force-dynamic';
 
-/** 给宝宝档案添加一张关键图片（出生证明等） */
+/** 给宝宝档案添加一张重要资料（出生证明等） */
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id: babyId } = await params;

@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import { Icon, Art } from './Icon';
 import {
   TODAY,
@@ -21,7 +22,7 @@ interface ToothPanelProps {
   onSelChange: (sel: number[]) => void;
   menuId: string | null;
   onMenuChange: (id: string | null) => void;
-  onAdd: (idxs: number[]) => void;
+  onAdd: (idxs: number[]) => void | Promise<void>;
   onDelete: (id: string) => void;
   onDateChange: (id: string, date: string) => void;
   toast: (msg: string, kind?: ToastKind) => void;
@@ -29,6 +30,8 @@ interface ToothPanelProps {
   layout?: 'split' | 'stack';
   /** 点击已长出的牙：桌面端可再次点击收起菜单，手机端总是打开 */
   toggleErupted?: boolean;
+  /** 只读展示（统计页「牙齿成长」小组件）：不显示选择 / 记录操作，只展示 20 颗牙的状态 */
+  readOnly?: boolean;
 }
 
 /** 出牙位置图：20 颗乳牙圆形牙弓 + 萌出记录（桌面端与手机端共用同一套牙位与交互） */
@@ -44,12 +47,15 @@ export function ToothPanel({
   toast,
   layout = 'split',
   toggleErupted = false,
+  readOnly = false,
 }: ToothPanelProps) {
+  const [busy, setBusy] = useState(false);
   const map = toothErupted(baby.teethRecords);
   const total = toothCountOf(baby);
   const recs = baby.teethRecords.slice().sort((x, y) => ((x.date + x.time) < (y.date + y.time) ? 1 : -1));
 
   const onToothClick = (idx: number) => {
+    if (readOnly || busy) return;
     const rec = map[idx];
     if (rec) {
       if (toggleErupted) onMenuChange(menuId === rec.id ? null : rec.id);
@@ -62,18 +68,26 @@ export function ToothPanel({
     onMenuChange(null);
   };
 
-  const onAddSel = () => {
-    if (!sel.length) return;
+  const onAddSel = async () => {
+    if (!sel.length || busy) return;
     const pick = sel.filter((i) => !map[i]);
     if (!pick.length) {
       toast('选中的牙位都已经记录过了', 'info');
       onSelChange([]);
       return;
     }
-    onAdd(pick);
-    onSelChange([]);
-    onMenuChange(null);
-    toast(pick.length === 1 ? '已记录 1 颗牙' : '已记录选中的 ' + pick.length + ' 颗牙', 'ok');
+    setBusy(true);
+    try {
+      /* 等接口真正写入成功再清空选中并提示成功；失败时保留选中，方便直接重试 */
+      await onAdd(pick);
+      onSelChange([]);
+      onMenuChange(null);
+      toast(pick.length === 1 ? '已记录 1 颗牙' : '已记录选中的 ' + pick.length + ' 颗牙', 'ok');
+    } catch {
+      /* 父级已经弹出错误提示 */
+    } finally {
+      setBusy(false);
+    }
   };
 
   const teeth = [];
@@ -84,23 +98,35 @@ export function ToothPanel({
     const on = !!rec;
     const kind = toothKind(i);
     const label = toothFull(i) + (on ? '，已记录' + toothOrderLabel(rec) : isSel ? '，已选中，再点一下取消' : '，未长出，点击选中');
-    teeth.push(
-      <button
-        key={i}
-        type="button"
-        className={'tooth tooth--' + kind + (isSel ? ' is-sel' : '')}
-        data-tooth={i}
-        style={{ left: p.left.toFixed(2) + '%', top: p.top.toFixed(2) + '%' }}
-        aria-pressed={on || isSel ? 'true' : 'false'}
-        aria-label={label}
-        onClick={() => onToothClick(i)}
-      >
+    const inner = (
+      <>
         {on ? <span className="tooth__badge">{rec.order}</span> : null}
         <Icon name={'tooth-' + kind} size="17px" />
         <span className="tooth__chk">
           <Icon name="check" size="10px" />
         </span>
-      </button>,
+      </>
+    );
+    teeth.push(
+      readOnly ? (
+        <span key={i} className={'tooth tooth--' + kind + (on ? ' is-on tooth--ro' : ' tooth--ro')} data-tooth={i} style={{ left: p.left.toFixed(2) + '%', top: p.top.toFixed(2) + '%' }} role="img" aria-label={label}>
+          {inner}
+        </span>
+      ) : (
+        <button
+          key={i}
+          type="button"
+          className={'tooth tooth--' + kind + (isSel ? ' is-sel' : '')}
+          data-tooth={i}
+          style={{ left: p.left.toFixed(2) + '%', top: p.top.toFixed(2) + '%' }}
+          aria-pressed={on || isSel ? 'true' : 'false'}
+          aria-label={label}
+          disabled={busy}
+          onClick={() => onToothClick(i)}
+        >
+          {inner}
+        </button>
+      ),
     );
   }
 
@@ -140,17 +166,21 @@ export function ToothPanel({
           已记录
         </span>
       </div>
-      <div className="tooth-mode">
-        <span className="tooth-mode__hint">
-          {sel.length
-            ? '已选中 ' + sel.length + ' 颗，再点一下可以取消选中；选好后点下面按钮记录。'
-            : '点一颗还没长出的牙齿选中它，再点一下取消；同一时间冒出的几颗可以一起选。点已长出的牙可改日期或删除。'}
-        </span>
-      </div>
-      <button type="button" className="btn btn--primary" id="toothAddSel" disabled={!sel.length} onClick={onAddSel}>
-        <Icon name="check" size="17px" />
-        {sel.length ? '记录选中的 ' + sel.length + ' 颗' : '点上面的牙齿选择要记录的牙位'}
-      </button>
+      {readOnly ? null : (
+        <>
+          <div className="tooth-mode">
+            <span className="tooth-mode__hint">
+              {sel.length
+                ? '已选中 ' + sel.length + ' 颗，再点一下可以取消选中；选好后点下面按钮记录。'
+                : '点一颗还没长出的牙齿选中它，再点一下取消；同一时间冒出的几颗可以一起选。点已长出的牙可改日期或删除。'}
+            </span>
+          </div>
+          <button type="button" className="btn btn--primary" id="toothAddSel" disabled={!sel.length || busy} onClick={() => void onAddSel()}>
+            <Icon name="check" size="17px" />
+            {busy ? '正在记录…' : sel.length ? '记录选中的 ' + sel.length + ' 颗' : '点上面的牙齿选择要记录的牙位'}
+          </button>
+        </>
+      )}
     </div>
   );
 
@@ -213,6 +243,8 @@ export function ToothPanel({
       </div>
     );
   });
+
+  if (readOnly) return toothCard;
 
   if (layout === 'split') {
     return (

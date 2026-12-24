@@ -13,6 +13,7 @@ import type { ShareCardData } from '@/components/mobile/Layers';
 import { DatePickButton } from '@/components/DatePickButton';
 import { PillSelect } from '@/components/PillSelect';
 import { WidgetTools } from '@/components/WidgetTools';
+import { ToothPanel } from '@/components/ToothPanel';
 import type { MobileBaby } from '@/components/mobile/types';
 
 /* 按需加载：统计图表、AI / 表单 / 分享 / 导入导出 / 审计 / 档案等全屏层只在用到时才下载并渲染 */
@@ -49,15 +50,16 @@ const TABS_RIGHT: { key: Screen; icon: string; label: string }[] = [
   { key: 'stats', icon: 'stats', label: '统计' },
 ];
 
-type StatWidgetId = 'vaccine' | 'height' | 'weight' | 'sleep' | 'feed' | 'diaper' | 'milestone';
+type StatWidgetId = 'vaccine' | 'height' | 'weight' | 'sleep' | 'feed' | 'diaper' | 'teeth' | 'milestone';
 const STAT_WIDGETS: { id: StatWidgetId; name: string }[] = [
   { id: 'vaccine', name: '疫苗接种情况' },
   { id: 'height', name: '身高曲线' },
   { id: 'weight', name: '体重曲线' },
-  { id: 'sleep', name: '睡眠作息时间轴' },
+  { id: 'sleep', name: '睡眠作息' },
   { id: 'feed', name: '喂养次数' },
   { id: 'diaper', name: '排便次数' },
-  { id: 'milestone', name: '里程碑时间线' },
+  { id: 'teeth', name: '牙齿成长' },
+  { id: 'milestone', name: '里程碑' },
 ];
 const STAT_WIDGET_DEFAULT = STAT_WIDGETS.map((w) => w.id);
 
@@ -166,11 +168,17 @@ export default function MobilePage() {
   const [vacBusyId, setVacBusyId] = useState<string | null>(null);
   /* 时间线向下滚动后显示「回到顶部」悬浮按钮 */
   const [showTop, setShowTop] = useState(false);
-  const statOrder = useWidgetOrder<StatWidgetId>('bg_stats_order_mobile_v1', STAT_WIDGET_DEFAULT, settings?.statsOrder?.mobile, (order) => {
-    apiPatch('/api/settings', { widgetOrder: { scope: 'mobile', order } }).catch(() => {
-      /* 网络失败时至少保留本机 localStorage 顺序 */
-    });
-  });
+  const statOrder = useWidgetOrder<StatWidgetId>(
+    'bg_stats_order_mobile_v1',
+    STAT_WIDGET_DEFAULT,
+    settings?.statsOrder?.mobile,
+    (order) => {
+      apiPatch('/api/settings', { widgetOrder: { scope: 'mobile', order } }).catch(() => {
+        /* 网络失败时至少保留本机 localStorage 顺序 */
+      });
+    },
+    { teeth: 'milestone' },
+  );
 
   const [backupRunning, setBackupRunning] = useState(false);
   const [statsRefreshing, setStatsRefreshing] = useState(false);
@@ -390,6 +398,7 @@ export default function MobilePage() {
       await refresh();
     } catch (e) {
       toast(errMsg(e), 'err');
+      throw e;
     }
   };
   const deleteTooth = async (id: string) => {
@@ -1001,7 +1010,7 @@ export default function MobilePage() {
       if (id === 'sleep') {
         return (
           <div key={id} className="card chart-card" {...attrs}>
-            {head('sleep', '睡眠作息时间轴', '最近 7 天')}
+            {head('sleep', '睡眠作息', '最近 7 天')}
             <div className="legend">
               <span>
                 <i style={{ background: 'var(--blue)' }} />
@@ -1045,9 +1054,18 @@ export default function MobilePage() {
           </div>
         );
       }
+      if (id === 'teeth') {
+        return (
+          <div key={id} className="card chart-card stat-tooth" {...attrs}>
+            {head('teeth', '牙齿成长', '已长 ' + baby.teeth + ' / 20 颗')}
+            <ToothPanel baby={baby} sel={[]} onSelChange={() => {}} menuId={null} onMenuChange={() => {}} onAdd={() => {}} onDelete={() => {}} onDateChange={() => {}} toast={toast} layout="stack" readOnly />
+            <div className="card-sub">{baby.teeth ? '在底部「+ → 出牙」里可以修改萌出日期或删除记录。' : '还没有萌出记录 · 在底部「+ → 出牙」里记下第一颗小牙。'}</div>
+          </div>
+        );
+      }
       return (
         <div key={id} className="card chart-card" {...attrs}>
-          {head('milestone', '里程碑时间线', '最近 5 个')}
+          {head('milestone', '里程碑', '最近 5 个')}
           {recentMs.length ? (
             <div className="ms-mini">
               {recentMs.map((m) => (

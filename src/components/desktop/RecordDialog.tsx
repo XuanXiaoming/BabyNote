@@ -12,6 +12,7 @@ import {
   TYPES,
   nowTime,
   toothCountOf,
+  toothErupted,
   type BabyCommon,
   type Rec,
   type RecType,
@@ -180,7 +181,7 @@ interface RecordDialogProps {
   onClose: () => void;
   onSave: (data: RecSaveData, editingId: string | null) => void;
   onToothDone: () => void;
-  onToothAdd: (idxs: number[]) => void;
+  onToothAdd: (idxs: number[]) => void | Promise<void>;
   onToothDelete: (id: string) => void;
   onToothDate: (id: string, date: string) => void;
   onOpenMilestonePicker: () => void;
@@ -209,6 +210,7 @@ export function RecordDialog({
   const [upload, setUpload] = useState<UploadView | null>(null);
   const [toothSel, setToothSel] = useState<number[]>([]);
   const [toothMenuId, setToothMenuId] = useState<string | null>(null);
+  const [toothBusy, setToothBusy] = useState(false);
 
   const alive = useRef(true);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -232,7 +234,7 @@ export function RecordDialog({
 
   const isTooth = type === 'tooth';
   const title = isTooth ? '记录出牙' : rec ? '编辑记录' : '新增记录';
-  const saveLabel = isTooth ? '完成' : rec ? '保存修改' : '保存记录';
+  const saveLabel = isTooth ? (toothBusy ? '正在记录…' : toothSel.length ? '记录选中的 ' + toothSel.length + ' 颗' : '完成') : rec ? '保存修改' : '保存记录';
 
   /* ---------- 照片：浏览器压缩 + 真实上传 ---------- */
   const handleFile = async (file: File | undefined | null) => {
@@ -360,9 +362,26 @@ export function RecordDialog({
     return null;
   };
 
-  const onSaveClick = () => {
+  const onSaveClick = async () => {
     if (type === 'tooth') {
-      onToothDone();
+      if (toothBusy) return;
+      /* 底部主按钮：选中了牙位就先真正写入出牙记录再关闭；没选任何牙位则只是完成并关闭 */
+      const erupted = toothErupted(baby.teethRecords);
+      const pick = toothSel.filter((i) => !erupted[i]);
+      if (!pick.length) {
+        onToothDone();
+        return;
+      }
+      setToothBusy(true);
+      try {
+        await onToothAdd(pick);
+        setToothSel([]);
+        onToothDone();
+      } catch {
+        /* 父级已经弹出错误提示，保留选中方便重试 */
+      } finally {
+        if (alive.current) setToothBusy(false);
+      }
       return;
     }
     if (upload && upload.stage !== 'done') {
@@ -827,7 +846,8 @@ export function RecordDialog({
           <button type="button" className="btn btn--ghost" onClick={onClose}>
             取消
           </button>
-          <button type="button" className="btn btn--primary" id="recordDlgSave" onClick={onSaveClick}>
+          <button type="button" className="btn btn--primary" id="recordDlgSave" disabled={isTooth && toothBusy} onClick={() => void onSaveClick()}>
+            {isTooth && toothSel.length && !toothBusy ? <Icon name="check" size="17px" /> : null}
             {saveLabel}
           </button>
         </>

@@ -35,8 +35,20 @@ export function teethOrderLabel(ord: string, count: number) {
 
 /** 新增一条萌出记录：写 teeth_records + 时间线记录，返回 { toothId, recordId, order } */
 export function addTeeth(babyId: string, idxs: number[]): { toothId: string; recordId: string; ord: string } {
-  const sorted = idxs.filter((n) => Number.isInteger(n) && n >= 0 && n < 20).sort((a, b) => a - b);
-  if (!sorted.length) throw new Error('请选择要记录的牙位');
+  /* 已经记录过的牙位直接过滤掉，避免重复记录同一颗牙 */
+  const existing = new Set<number>();
+  for (const r of all<{ idx: string }>('SELECT idx FROM teeth_records WHERE baby_id = ?', [babyId])) {
+    try {
+      const arr = JSON.parse(r.idx || '[]');
+      if (Array.isArray(arr)) arr.forEach((n) => existing.add(Number(n)));
+    } catch {
+      /* ignore */
+    }
+  }
+  const raw = idxs.filter((n) => Number.isInteger(n) && n >= 0 && n < 20);
+  if (!raw.length) throw new Error('请选择要记录的牙位');
+  const sorted = Array.from(new Set(raw)).filter((n) => !existing.has(n)).sort((a, b) => a - b);
+  if (!sorted.length) throw new Error('选中的牙位都已经记录过了');
   const toothId = uid();
   const recordId = uid();
   const nowT = timeStr();

@@ -12,12 +12,21 @@ export function useWidgetOrder<T extends string>(
   defaults: readonly T[],
   remoteOrder?: readonly string[] | null,
   persist?: (order: T[]) => void,
+  /** 旧顺序里还没有的新小组件（如新增的 teeth）插到哪个组件前面，而不是追加到末尾 */
+  insertBefore?: Partial<Record<T, T>>,
 ) {
   const normalize = (arr: readonly unknown[]): T[] => {
     const kept = arr.filter((x): x is T => typeof x === 'string' && (defaults as readonly string[]).indexOf(x) !== -1);
     const uniq = kept.filter((x, i) => kept.indexOf(x) === i);
     const missing = defaults.filter((d) => uniq.indexOf(d) === -1);
-    return [...uniq, ...missing];
+    const out = [...uniq];
+    for (const id of missing) {
+      const before = insertBefore?.[id];
+      const at = before ? out.indexOf(before) : -1;
+      if (at !== -1) out.splice(at, 0, id);
+      else out.push(id);
+    }
+    return out;
   };
 
   const [order, setOrder] = useState<T[]>(() => defaults.slice());
