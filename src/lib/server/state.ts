@@ -29,7 +29,8 @@ export function mapBaby(row: BabyRow, today = todayStr()): ApiBaby {
     gender: row.gender || '',
     bloodType: row.blood_type || '',
     birthDate: row.birth_date || '',
-    avatarArt: row.avatar_art === 'rabbit' ? 'rabbit' : 'bear',
+    /* 内置涂鸦头像不再手选：默认男宝（及未填）小熊、女宝小兔 */
+    avatarArt: row.gender === '女' ? 'rabbit' : 'bear',
     avatarMediaId: row.avatar_media_id || null,
     avatarUrl: mediaUrl(row.avatar_media_id),
     ageText: ageTextOf(row.birth_date || '', today),
@@ -111,16 +112,43 @@ export interface ApiDoc {
   title: string;
   mediaId: string;
   url: string;
+  mime: string;
+  ext: string;
+  size: number;
+  originalName: string;
+  isImage: boolean;
   createdAt: string;
 }
 
 export function mapDoc(r: Record<string, unknown>): ApiDoc {
+  const mediaId = String(r.media_id);
+  let mime = r.mime === undefined || r.mime === null ? '' : String(r.mime);
+  let ext = r.ext === undefined || r.ext === null ? '' : String(r.ext);
+  let size = r.size === undefined || r.size === null ? 0 : Number(r.size) || 0;
+  let originalName = r.original_name === undefined || r.original_name === null ? '' : String(r.original_name);
+  if (r.mime === undefined) {
+    const m = get<{ mime: string; ext: string; size: number; original_name: string }>(
+      'SELECT mime, ext, size, original_name FROM media WHERE id = ?',
+      [mediaId],
+    );
+    if (m) {
+      mime = m.mime || '';
+      ext = m.ext || '';
+      size = m.size || 0;
+      originalName = m.original_name || '';
+    }
+  }
   return {
     id: String(r.id),
     babyId: String(r.baby_id),
     title: String(r.title || ''),
-    mediaId: String(r.media_id),
-    url: mediaUrl(String(r.media_id)) as string,
+    mediaId,
+    url: mediaUrl(mediaId) as string,
+    mime,
+    ext,
+    size,
+    originalName,
+    isImage: /^image\/(jpeg|png|webp|gif)$/i.test(mime),
     createdAt: String(r.created_at || ''),
   };
 }

@@ -39,11 +39,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       if (d !== row.birth_date) changes.push('出生日期改为「' + (d || '未填') + '」');
       next.birth_date = d;
     }
-    if (body.avatarArt !== undefined) {
-      const a = str(body.avatarArt) === 'rabbit' ? 'rabbit' : 'bear';
-      if (a !== row.avatar_art) changes.push('内置头像改为「' + (a === 'rabbit' ? '小兔' : '小熊') + '」');
-      next.avatar_art = a;
-    }
+    /* 内置涂鸦头像不再手选：随性别自动切换（男 / 未填 = 小熊，女 = 小兔） */
+    next.avatar_art = next.gender === '女' ? 'rabbit' : 'bear';
     let oldAvatarMedia: string | null = null;
     if (body.avatarMediaId !== undefined) {
       const m = body.avatarMediaId === null ? null : str(body.avatarMediaId) || null;

@@ -401,7 +401,7 @@ export function createBaby(input: { name: string; gender?: string; bloodType?: s
     gender: input.gender || '',
     blood_type: input.bloodType || '',
     birth_date: input.birthDate || '',
-    avatar_art: input.avatarArt === 'rabbit' ? 'rabbit' : 'bear',
+    avatar_art: input.avatarArt === 'rabbit' || input.avatarArt === 'bear' ? input.avatarArt : (input.gender === '女' ? 'rabbit' : 'bear'),
     avatar_media_id: null,
     created_at: now,
     updated_at: now,

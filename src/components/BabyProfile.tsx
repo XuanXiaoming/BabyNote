@@ -3,6 +3,7 @@
 import { useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Icon, Mascot } from './Icon';
 import { Lightbox } from './Lightbox';
+import { AvatarCropDialog } from './AvatarCropDialog';
 import { apiDelete, apiPatch, apiPost, errMsg } from '@/lib/client-api';
 import { processAndUploadPhoto, uploadMedia } from '@/lib/upload-client';
 import type { ApiBabyDetail, ApiDoc } from '@/lib/api-types';
@@ -21,6 +22,37 @@ const GENDER_OPTIONS: { v: string; l: string }[] = [
   { v: '女', l: '女' },
 ];
 
+/** 拆文件扩展名（仅最后一个 .xxx） */
+function splitExt(name: string): { base: string; ext: string } {
+  const m = /^(.*?)(\.[a-z0-9]{1,8})$/i.exec(name || '');
+  return m ? { base: m[1], ext: m[2].toLowerCase() } : { base: name || '', ext: '' };
+}
+
+/** 重要资料显示名 = 名称本体 + 原文件后缀（更名不改变后缀） */
+function docBase(doc: ApiDoc): string {
+  const ext = doc.ext || '';
+  let t = (doc.title || '').trim();
+  if (ext && t.toLowerCase().endsWith(ext.toLowerCase())) t = t.slice(0, -ext.length).trim();
+  if (!t) t = splitExt(doc.originalName || '').base.trim();
+  return t || '未命名资料';
+}
+function docName(doc: ApiDoc): string {
+  return docBase(doc) + (doc.ext || '');
+}
+function fmtSize(n: number): string {
+  if (!n) return '';
+  if (n < 1024) return n + ' B';
+  if (n < 1048576) return (n / 1024).toFixed(n < 10240 ? 1 : 0) + ' KB';
+  return (n / 1048576).toFixed(1) + ' MB';
+}
+function extLabel(ext: string): string {
+  const t = (ext || '').replace('.', '').toUpperCase();
+  return t ? t.slice(0, 4) : 'FILE';
+}
+function sanitizeTitle(raw: string): string {
+  return raw.replace(/[\\/:*?"<>|]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
 interface BabyProfileProps {
   mode: 'desktop' | 'mobile';
   /** null 表示新建第一个 / 新宝宝档案 */
@@ -36,7 +68,8 @@ interface BabyProfileProps {
 
 /**
  * 宝宝档案页（桌面端为工作台内一页，手机端为全屏层）：
- * 编辑头像、昵称、性别、出生日期、血型；管理出生证明等重要资料（点击放大、再点缩小）；底部可删除宝宝。
+ * 编辑头像（上传 + 裁剪，未上传时按性别显示默认小熊 / 小兔）、昵称、性别、出生日期、血型；
+ * 管理出生证明等重要资料（图片 / PDF / 文档等任意文件，横向列表支持查看、更名、删除）；底部可删除宝宝。
  */
 export function BabyProfile({ mode, baby, today, onBack, onSaved, onDeleted, toast }: BabyProfileProps) {
   const isNew = !baby;
@@ -44,15 +77,19 @@ export function BabyProfile({ mode, baby, today, onBack, onSaved, onDeleted, toa
   const [gender, setGender] = useState(baby?.gender || '');
   const [bloodType, setBloodType] = useState(baby?.bloodType || '');
   const [birthDate, setBirthDate] = useState(baby?.birthDate || '');
-  const [avatarArt, setAvatarArt] = useState<'bear' | 'rabbit'>(baby?.avatarArt || 'bear');
+  /* 内置涂鸦头像不再手选：默认男宝（及不填）小熊、女宝小兔 */
+  const avatarArt: 'bear' | 'rabbit' = gender === '女' ? 'rabbit' : 'bear';
   const [avatarMediaId, setAvatarMediaId] = useState<string | null>(baby?.avatarMediaId || null);
   const [avatarUrl, setAvatarUrl] = useState<string | null>(baby?.avatarUrl || null);
   const [saving, setSaving] = useState(false);
   const [avatarBusy, setAvatarBusy] = useState(false);
+  const [cropSrc, setCropSrc] = useState<string | null>(null);
   const [docs, setDocs] = useState<ApiDoc[]>(baby?.docs || []);
   const [docTitle, setDocTitle] = useState('');
   const [docBusy, setDocBusy] = useState(false);
   const [docDelId, setDocDelId] = useState<string | null>(null);
+  const [renameId, setRenameId] = useState<string | null>(null);
+  const [renameBase, setRenameBase] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [zoom, setZoom] = useState<{ src: string; alt: string } | null>(null);
@@ -62,14 +99,74 @@ export function BabyProfile({ mode, baby, today, onBack, onSaved, onDeleted, toa
   const avatarFileRef = useRef<HTMLInputElement>(null);
   const docFileRef = useRef<HTMLInputElement>(null);
 
-  const pickAvatar = async (file: File | null | undefined) => {
+  const closeCrop = () => {
+    setCropSrc((cur) => {
+      if (cur) {
+        try {
+          URL.revokeObjectURL(cur);
+        } catch {
+          /* ignore */
+        }
+      }
+      return null;
+    });
+  };
+
+  /* 选择头像图片后先进入裁剪弹窗，确认裁剪并上传（已存在档案时立即保存头像，不依赖“保存修改”） */
+  const pickAvatar = (file: File | null | undefined) => {
     if (!file) return;
+    const looksImage = /^image\//.test(file.type || '') || /\.(jpe?g|png|webp|gif|bmp|heic|heif)$/i.test(file.name || '');
+    if (!looksImage) {
+      toast('请选择图片文件作为头像', 'err');
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    setCropSrc(url);
+  };
+
+  const applyAvatar = async (blob: Blob) => {
     setAvatarBusy(true);
     try {
-      const res = await processAndUploadPhoto(file);
-      setAvatarMediaId(res.id);
-      setAvatarUrl(res.url);
-      toast('头像照片已上传，点“保存”后生效', 'info');
+      const res = await uploadMedia(blob, 'avatar.jpg');
+      if (!isNew && baby) {
+        try {
+          await apiPatch('/api/babies/' + baby.id, { avatarMediaId: res.id });
+        } catch (e) {
+          throw e;
+        }
+        setAvatarMediaId(res.id);
+        setAvatarUrl(res.url);
+        closeCrop();
+        toast('头像已更新', 'ok');
+        await onSaved(baby.id, false);
+      } else {
+        setAvatarMediaId(res.id);
+        setAvatarUrl(res.url);
+        closeCrop();
+        toast('头像已选好，点“创建宝宝档案”后生效', 'info');
+      }
+    } catch (e) {
+      toast(errMsg(e), 'err');
+      throw e;
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const removeAvatar = async () => {
+    if (avatarBusy) return;
+    if (isNew || !baby) {
+      setAvatarMediaId(null);
+      setAvatarUrl(null);
+      return;
+    }
+    setAvatarBusy(true);
+    try {
+      await apiPatch('/api/babies/' + baby.id, { avatarMediaId: null });
+      setAvatarMediaId(null);
+      setAvatarUrl(null);
+      toast('已移除头像照片，改用默认涂鸦头像', 'info');
+      await onSaved(baby.id, false);
     } catch (e) {
       toast(errMsg(e), 'err');
     } finally {
@@ -114,15 +211,22 @@ export function BabyProfile({ mode, baby, today, onBack, onSaved, onDeleted, toa
     }
   };
 
+  /* 重要资料：图片先压缩再上传；PDF / 文档 / 表格 / 压缩包等任意文件原样上传 */
   const addDoc = async (file: File | null | undefined) => {
     if (!file || !baby) return;
+    const looksImage = file.type
+      ? /^image\/(jpeg|png|webp|gif|bmp|heic|heif)$/i.test(file.type)
+      : /\.(jpe?g|png|webp|gif|bmp|heic|heif)$/i.test(file.name || '');
     setDocBusy(true);
     try {
-      const up = await processAndUploadPhoto(file);
-      const r = await apiPost<{ doc: ApiDoc }>('/api/babies/' + baby.id + '/docs', { title: docTitle.trim(), mediaId: up.id });
+      const up = looksImage ? await processAndUploadPhoto(file) : await uploadMedia(file, file.name || '资料');
+      const fromName = sanitizeTitle(splitExt(file.name || '').base);
+      const typed = sanitizeTitle(docTitle);
+      const title = (typed || fromName || '未命名资料').slice(0, 30);
+      const r = await apiPost<{ doc: ApiDoc }>('/api/babies/' + baby.id + '/docs', { title, mediaId: up.id });
       setDocs((list) => [...list, r.doc]);
       setDocTitle('');
-      toast('已添加图片' + (docTitle.trim() ? '「' + docTitle.trim() + '」' : ''), 'ok');
+      toast('已添加「' + docName(r.doc) + '」', 'ok');
     } catch (e) {
       toast(errMsg(e), 'err');
     } finally {
@@ -130,15 +234,54 @@ export function BabyProfile({ mode, baby, today, onBack, onSaved, onDeleted, toa
     }
   };
 
-  const renameDoc = async (doc: ApiDoc, title: string) => {
-    const t = title.trim().slice(0, 30);
-    if (t === doc.title) return;
+  const startRename = (doc: ApiDoc) => {
+    setDocDelId(null);
+    setRenameId(doc.id);
+    setRenameBase(docBase(doc));
+  };
+  const cancelRename = () => {
+    setRenameId(null);
+    setRenameBase('');
+  };
+  const commitRename = async (doc: ApiDoc) => {
+    const ext = doc.ext || '';
+    let base = sanitizeTitle(renameBase).slice(0, 40);
+    if (ext && base.toLowerCase().endsWith(ext.toLowerCase())) base = base.slice(0, -ext.length).trim();
+    base = base.slice(0, 30);
+    if (!base) {
+      toast('名称不能为空', 'err');
+      return;
+    }
+    if (base === docBase(doc)) {
+      cancelRename();
+      return;
+    }
     try {
-      await apiPatch('/api/docs/' + doc.id, { title: t });
-      setDocs((list) => list.map((d) => (d.id === doc.id ? { ...d, title: t } : d)));
+      const r = await apiPatch<{ ok: boolean; title?: string }>('/api/docs/' + doc.id, { title: base });
+      const nt = typeof r.title === 'string' ? r.title : base;
+      setDocs((list) => list.map((d) => (d.id === doc.id ? { ...d, title: nt || base } : d)));
+      cancelRename();
+      toast('已更名为「' + (nt || base) + ext + '」', 'ok');
     } catch (e) {
       toast(errMsg(e), 'err');
     }
+  };
+
+  const viewDoc = (doc: ApiDoc) => {
+    const name = docName(doc);
+    if (doc.isImage) {
+      setZoom({ src: doc.url, alt: name });
+      return;
+    }
+    /* PDF / 文本在新标签页直接预览；其余文件由服务端按附件返回（浏览器自动下载） */
+    const a = document.createElement('a');
+    a.href = doc.url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
   };
 
   const deleteDoc = async (doc: ApiDoc) => {
@@ -146,7 +289,8 @@ export function BabyProfile({ mode, baby, today, onBack, onSaved, onDeleted, toa
       await apiDelete('/api/docs/' + doc.id);
       setDocs((list) => list.filter((d) => d.id !== doc.id));
       setDocDelId(null);
-      toast('已删除图片，对应图片文件已一起删除', 'info');
+      if (renameId === doc.id) cancelRename();
+      toast('已删除「' + docName(doc) + '」，对应文件已一起删除', 'info');
     } catch (e) {
       toast(errMsg(e), 'err');
     }
@@ -190,27 +334,12 @@ export function BabyProfile({ mode, baby, today, onBack, onSaved, onDeleted, toa
               {avatarBusy ? '上传中…' : '上传照片'}
             </button>
             {avatarUrl ? (
-              <button
-                type="button"
-                className="btn btn--ghost btn--sm"
-                onClick={() => {
-                  setAvatarMediaId(null);
-                  setAvatarUrl(null);
-                }}
-              >
+              <button type="button" className="btn btn--ghost btn--sm" disabled={avatarBusy} onClick={() => void removeAvatar()}>
                 移除照片
               </button>
             ) : null}
           </div>
-          <div className="od-cluster" style={{ '--od-gap': '6px' } as CSSProperties}>
-            <span className="card-sub">或使用内置涂鸦头像：</span>
-            <button type="button" className="chip" aria-pressed={!avatarUrl && avatarArt === 'bear'} onClick={() => { setAvatarArt('bear'); setAvatarMediaId(null); setAvatarUrl(null); }}>
-              小熊
-            </button>
-            <button type="button" className="chip" aria-pressed={!avatarUrl && avatarArt === 'rabbit'} onClick={() => { setAvatarArt('rabbit'); setAvatarMediaId(null); setAvatarUrl(null); }}>
-              小兔
-            </button>
-          </div>
+          <span className="card-sub">选择图片后可拖动裁剪；未上传照片时按性别显示默认涂鸦头像（男宝小熊 / 女宝小兔）。</span>
           <input
             ref={avatarFileRef}
             type="file"
@@ -293,15 +422,15 @@ export function BabyProfile({ mode, baby, today, onBack, onSaved, onDeleted, toa
       <h3>
         <Icon name="file" size="20px" />
         重要资料
-        <span className="badge badge--muted">{docs.length} 张</span>
+        <span className="badge badge--muted">{docs.length} 份</span>
       </h3>
-      <p className="card-sub">出生证明、疫苗本、医保卡等重要资料。点击图片放大，再点一下缩小。</p>
+      <p className="card-sub">出生证明、疫苗本、医保卡等重要资料，支持图片与 PDF、Word、Excel、文本、压缩包等文件。</p>
       {isNew ? (
         <div className="inline-note">
           <span>
             <Icon name="info" size="16px" />
           </span>
-          <span>先点“创建宝宝档案”保存，之后就可以在这里添加出生证明等图片。</span>
+          <span>先点“创建宝宝档案”保存，之后就可以在这里添加出生证明等资料。</span>
         </div>
       ) : (
         <>
@@ -310,8 +439,8 @@ export function BabyProfile({ mode, baby, today, onBack, onSaved, onDeleted, toa
               className="input"
               type="text"
               maxLength={30}
-              placeholder="图片标题，例如：出生证明"
-              aria-label="新图片标题"
+              placeholder="资料名称（可选），例如：出生证明"
+              aria-label="新资料名称"
               value={docTitle}
               onChange={(e) => setDocTitle(e.target.value)}
             />
@@ -323,14 +452,13 @@ export function BabyProfile({ mode, baby, today, onBack, onSaved, onDeleted, toa
               ) : (
                 <Icon name="upload" size="16px" />
               )}
-              {docBusy ? '上传中…' : '选择图片'}
+              {docBusy ? '上传中…' : '上传文件'}
             </button>
             <input
               ref={docFileRef}
               type="file"
-              accept="image/*"
               className="sr-only"
-              aria-label="选择重要资料"
+              aria-label="选择重要资料文件"
               onChange={(e) => {
                 addDoc(e.target.files && e.target.files[0]);
                 e.target.value = '';
@@ -338,44 +466,98 @@ export function BabyProfile({ mode, baby, today, onBack, onSaved, onDeleted, toa
             />
           </div>
           {docs.length ? (
-            <div className="doc-grid">
-              {docs.map((doc) => (
-                <div key={doc.id} className="doc-card">
-                  <button type="button" className="doc-card__img" onClick={() => setZoom({ src: doc.url, alt: doc.title || '重要资料' })} aria-label={'放大查看 ' + (doc.title || '图片')}>
-                    <img src={doc.url} alt={doc.title || '重要资料'} loading="lazy" />
-                    <span className="doc-card__zoom">
-                      <Icon name="eye" size="14px" />
-                      点击放大
-                    </span>
-                  </button>
-                  <input
-                    className="doc-card__title"
-                    type="text"
-                    maxLength={30}
-                    defaultValue={doc.title}
-                    placeholder="未命名图片"
-                    aria-label="图片标题"
-                    onBlur={(e) => renameDoc(doc, e.target.value)}
-                  />
-                  {docDelId === doc.id ? (
-                    <div className="doc-card__actions">
-                      <button type="button" className="btn btn--danger btn--sm" onClick={() => deleteDoc(doc)}>
-                        确认删除（含图片）
+            <div className="doc-list">
+              {docs.map((doc) => {
+                const name = docName(doc);
+                const renaming = renameId === doc.id;
+                const meta = [doc.isImage ? '图片' : extLabel(doc.ext) + ' 文件', fmtSize(doc.size), (doc.createdAt || '').slice(0, 10)].filter(Boolean).join(' · ');
+                return (
+                  <div className="doc-row-wrap" key={doc.id}>
+                    <div className="doc-row">
+                      <button type="button" className="doc-row__thumb" onClick={() => viewDoc(doc)} aria-label={'查看 ' + name} title="查看">
+                        {doc.isImage ? (
+                          <img src={doc.url} alt={name} loading="lazy" />
+                        ) : (
+                          <span className="doc-row__file" aria-hidden="true">
+                            <Icon name="file" size="20px" />
+                            <b>{extLabel(doc.ext)}</b>
+                          </span>
+                        )}
                       </button>
-                      <button type="button" className="btn btn--ghost btn--sm" onClick={() => setDocDelId(null)}>
-                        取消
-                      </button>
+                      <div className="doc-row__main">
+                        {renaming ? (
+                          <div className="doc-row__rename">
+                            <input
+                              className="input"
+                              type="text"
+                              maxLength={30}
+                              autoFocus
+                              value={renameBase}
+                              aria-label="新名称（不含后缀）"
+                              onFocus={(e) => e.currentTarget.select()}
+                              onChange={(e) => setRenameBase(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  void commitRename(doc);
+                                } else if (e.key === 'Escape') {
+                                  e.preventDefault();
+                                  cancelRename();
+                                }
+                              }}
+                            />
+                            <span className="doc-row__ext" title="文件后缀不可修改">{doc.ext || ''}</span>
+                          </div>
+                        ) : (
+                          <>
+                            <span className="doc-row__name" title={name}>
+                              {name}
+                            </span>
+                            <span className="doc-row__meta">{meta}</span>
+                          </>
+                        )}
+                      </div>
+                      <div className="doc-row__actions">
+                        {renaming ? (
+                          <>
+                            <button type="button" className="icon-btn doc-act" aria-label="保存名称" title="保存" onClick={() => void commitRename(doc)}>
+                              <Icon name="check" size="17px" />
+                            </button>
+                            <button type="button" className="icon-btn doc-act" aria-label="取消更名" title="取消" onClick={cancelRename}>
+                              <Icon name="close" size="17px" />
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <button type="button" className="icon-btn doc-act" aria-label={'查看 ' + name} title="查看" onClick={() => viewDoc(doc)}>
+                              <Icon name="eye" size="18px" />
+                            </button>
+                            <button type="button" className="icon-btn doc-act" aria-label={'更名 ' + name} title="更名" onClick={() => startRename(doc)}>
+                              <Icon name="pencil" size="17px" />
+                            </button>
+                            <button type="button" className="icon-btn doc-act doc-act--danger" aria-label={'删除 ' + name} title="删除" onClick={() => setDocDelId(doc.id)}>
+                              <Icon name="trash" size="17px" />
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </div>
-                  ) : (
-                    <div className="doc-card__actions">
-                      <button type="button" className="btn btn--ghost btn--sm" onClick={() => setDocDelId(doc.id)}>
-                        <Icon name="trash" size="15px" />
-                        删除
-                      </button>
-                    </div>
-                  )}
-                </div>
-              ))}
+                    {docDelId === doc.id ? (
+                      <div className="doc-row__confirm">
+                        <span>删除「{name}」？对应文件会一起删除，无法恢复。</span>
+                        <div className="od-cluster" style={{ '--od-gap': '6px' } as CSSProperties}>
+                          <button type="button" className="btn btn--danger btn--sm" onClick={() => void deleteDoc(doc)}>
+                            确认删除
+                          </button>
+                          <button type="button" className="btn btn--ghost btn--sm" onClick={() => setDocDelId(null)}>
+                            取消
+                          </button>
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
             </div>
           ) : (
             <div className="empty" style={{ padding: '18px 12px' }}>
@@ -383,7 +565,7 @@ export function BabyProfile({ mode, baby, today, onBack, onSaved, onDeleted, toa
                 <Mascot kind="rabbit" size={84} />
               </span>
               <span className="empty__title">还没有重要资料</span>
-              <span style={{ fontSize: 13 }}>填好标题，点“选择图片”上传出生证明等图片。</span>
+              <span style={{ fontSize: 13 }}>填好名称（可选），点“上传文件”添加出生证明、疫苗本等资料。</span>
             </div>
           )}
         </>
@@ -414,7 +596,7 @@ export function BabyProfile({ mode, baby, today, onBack, onSaved, onDeleted, toa
               <Icon name="alert" size="16px" />
             </span>
             <span>
-              确认删除「{baby.name}」？它的全部记录、里程碑、疫苗、{docs.length} 张重要资料和头像照片会一起从数据库与磁盘删除。
+              确认删除「{baby.name}」？它的全部记录、里程碑、疫苗、{docs.length} 份重要资料和头像照片会一起从数据库与磁盘删除。
             </span>
           </div>
           <div className="od-cluster" style={{ '--od-gap': '8px' } as CSSProperties}>
@@ -431,6 +613,7 @@ export function BabyProfile({ mode, baby, today, onBack, onSaved, onDeleted, toa
   ) : null;
 
   const lightbox = <Lightbox src={zoom ? zoom.src : null} alt={zoom?.alt} onClose={() => setZoom(null)} />;
+  const cropDialog = <AvatarCropDialog open={!!cropSrc} src={cropSrc} onCancel={closeCrop} onConfirm={applyAvatar} />;
 
   if (mode === 'mobile') {
     const body: ReactNode = (
@@ -475,6 +658,7 @@ export function BabyProfile({ mode, baby, today, onBack, onSaved, onDeleted, toa
           </div>
         </div>
         {lightbox}
+        {cropDialog}
       </>
     );
   }
@@ -503,6 +687,7 @@ export function BabyProfile({ mode, baby, today, onBack, onSaved, onDeleted, toa
         </div>
       </div>
       {lightbox}
+      {cropDialog}
     </>
   );
 }

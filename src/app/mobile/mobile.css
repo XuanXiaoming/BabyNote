@@ -746,3 +746,9 @@ select, textarea { min-width: 0; max-width: 100%; }
 .form-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
 .form-row--2 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .form-row > .field { min-width: 0; }
+
+/* 宝宝档案 · 重要资料横向列表（手机端紧凑图标按钮，给文件名留出更多宽度） */
+.profile-body--mobile .doc-row { gap: 8px; padding: 8px; }
+.profile-body--mobile .doc-row__thumb { width: 40px; height: 40px; }
+.profile-body--mobile .doc-act { width: 36px; height: 36px; min-width: 36px; min-height: 36px; box-shadow: 1.5px 2px 0 var(--shadow); }
+.profile-body--mobile .doc-row__name { font-size: 13px; }

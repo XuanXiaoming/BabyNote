@@ -22,6 +22,11 @@ export interface ApiDoc {
   title: string;
   mediaId: string;
   url: string;
+  mime: string;
+  ext: string;
+  size: number;
+  originalName: string;
+  isImage: boolean;
   createdAt: string;
 }
 
