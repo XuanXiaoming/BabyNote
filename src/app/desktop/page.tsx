@@ -2451,10 +2451,10 @@ export default function DesktopPage() {
   let shareInfo: ShareCardInfo | null = null;
   if (shareDlg?.kind === 'milestone') {
     const m = catalog.find((x) => x.id === shareDlg.id);
-    if (m) shareInfo = { title: m.title, note: m.note, date: m.date, time: m.time, photo: m.photo || null, media: m.media || null };
+    if (m) shareInfo = { title: m.title, note: m.note, date: m.date, time: m.time, photo: m.photo || null, media: m.media || null, type: 'milestone' };
   } else if (shareDlg?.kind === 'record') {
     const r = records.find((x) => x.id === shareDlg.id);
-    if (r) shareInfo = { title: r.title, note: r.detail, date: r.date || today, time: r.time, photo: r.photo || null, media: r.media || null };
+    if (r) shareInfo = { title: r.title, note: r.detail, date: r.date || today, time: r.time, photo: r.photo || null, media: r.media || null, type: r.type };
   }
 
   /* ---------- 首次加载 ---------- */

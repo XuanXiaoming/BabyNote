@@ -724,6 +724,8 @@ dialog[open]::backdrop { animation: backdropIn 200ms var(--ease-out) both; }
 
 /* 分享卡片标题：始终单行；放不下由 useFitText 自动缩小字号，极端长标题省略号兜底 */
 .share-card__title { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; min-width: 0; }
+/* 预览里的照片铺满照片区，与导出的 PNG 一致 */
+.share-card__photo .photo-thumb { width: 100%; height: 100%; max-height: none; object-fit: cover; }
 
 /* 统计页「牙齿成长」只读小组件：复用出牙记录里的圆形牙弓，嵌在统计卡片内去掉内层卡片边框与自带标题 */
 .stat-tooth .tooth-card { border: 0; box-shadow: none; background: transparent; padding: 0; gap: 8px; }

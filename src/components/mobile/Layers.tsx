@@ -5,7 +5,7 @@ import { Art, Icon, Mascot } from '../Icon';
 import { UploadFileCard, type UploadView } from './FormLayer';
 import { api, apiDelete, apiPost, downloadBlob, errMsg, fileNameFromDisposition } from '@/lib/client-api';
 import { processAndUploadPhoto } from '@/lib/upload-client';
-import { isWeChatBrowser, releaseCardPng, renderCardPng, triggerBlobDownload, type RenderedCardPng } from '@/lib/share-png';
+import { isWeChatBrowser, releaseCardPng, renderCardPng, toneCssVars, triggerBlobDownload, type RenderedCardPng } from '@/lib/share-png';
 import { useFitText } from '@/lib/useFitText';
 import {
   EMPTY_AUDIT_FILTERS,
@@ -23,6 +23,7 @@ import {
   type AuditFilters,
   type MilestoneItem,
   type Rec,
+  type RecType,
   type ToastKind,
   type VaccineItem,
 } from '@/lib/data';
@@ -750,6 +751,8 @@ export interface ShareCardData {
   date: string;
   photo: string | null;
   art: string | null;
+  /** 记录类型：决定右上角角标图标与配色（喂养 = 水滴等） */
+  type: RecType;
 }
 
 export function ShareLayer({
@@ -778,6 +781,8 @@ export function ShareLayer({
 
   const hasMedia = !!(card.photo || card.art);
   const showPhoto = hasMedia;
+  const meta = typeMeta(card.type);
+  const tone = toneCssVars(meta.tone);
 
   const closeManual = () => {
     releaseCardPng(manualRef.current, 0);
@@ -791,7 +796,7 @@ export function ShareLayer({
     try {
       const plainTitle = (card.title || '分享卡片').replace(/[\\/:*?"<>|\s]+/g, '-').slice(0, 24);
       const fileName = `分享卡片-${plainTitle}-${ratio === '3:4' ? '3x4' : '1x1'}.png`;
-      const res = await renderCardPng(cardRef.current, fileName);
+      const res = await renderCardPng({ babyName, title: card.title, note: card.note, date: card.date, photo: card.photo, art: card.art, type: card.type, ratio }, fileName);
       if (isWeChatBrowser()) {
         releaseCardPng(manualRef.current, 0);
         manualRef.current = res;
@@ -838,8 +843,8 @@ export function ShareLayer({
             >
               <div className="share-card" data-ratio={ratio} ref={cardRef}>
                 <span className="share-card__tape" aria-hidden="true" />
-                <span className="share-card__sticker" aria-hidden="true">
-                  <Icon name="heart" size="18px" />
+                <span className="share-card__sticker" aria-hidden="true" style={{ background: `var(${tone.bg})`, color: `var(${tone.ink})` }}>
+                  <Icon name={meta.icon} size="18px" />
                 </span>
                 <div className="share-card__photo">
                   {showPhoto ? (

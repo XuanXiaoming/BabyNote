@@ -1113,10 +1113,10 @@ export default function MobilePage() {
   let shareCard: ShareCardData | null = null;
   if (shareReq?.kind === 'milestone') {
     const it = catalog.find((x) => x.id === shareReq.id);
-    if (it) shareCard = { id: it.id, title: it.title, note: it.note, date: it.date, photo: it.photo || null, art: it.media || null };
+    if (it) shareCard = { id: it.id, title: it.title, note: it.note, date: it.date, photo: it.photo || null, art: it.media || null, type: 'milestone' };
   } else if (shareReq?.kind === 'record') {
     const r = records.find((x) => x.id === shareReq.id);
-    if (r) shareCard = { id: r.id, title: r.title, note: r.detail, date: r.date || today, photo: r.photo || null, art: r.media || null };
+    if (r) shareCard = { id: r.id, title: r.title, note: r.detail, date: r.date || today, photo: r.photo || null, art: r.media || null, type: r.type };
   }
 
   function renderOnboarding(compact = false) {

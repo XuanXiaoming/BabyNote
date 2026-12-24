@@ -3,10 +3,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Dialog } from '../Dialog';
 import { Art, Icon, Mascot } from '../Icon';
-import { downloadCardPng } from '@/lib/share-png';
+import { downloadCardPng, toneCssVars } from '@/lib/share-png';
 import { useFitText } from '@/lib/useFitText';
 import { errMsg } from '@/lib/client-api';
-import type { ToastKind } from '@/lib/data';
+import { TYPES, type RecType, type ToastKind } from '@/lib/data';
 
 export interface ShareCardInfo {
   title: string;
@@ -15,6 +15,8 @@ export interface ShareCardInfo {
   time?: string;
   photo: string | null;
   media: string | null;
+  /** 记录类型：决定右上角角标图标与配色（喂养 = 水滴等） */
+  type: RecType;
 }
 
 /** 桌面端「分享卡片」窗口：里程碑详情 / 记录详情的分享按钮统一跳转到这里，预览并保存真实 PNG */
@@ -46,6 +48,8 @@ export function ShareCardDialog({
 
   if (!card) return null;
   const hasMedia = !!(card.photo || card.media);
+  const meta = TYPES[card.type] || TYPES.note;
+  const tone = toneCssVars(meta.tone);
 
   const savePng = async () => {
     if (!cardRef.current || savingPng) return;
@@ -53,7 +57,10 @@ export function ShareCardDialog({
     try {
       const plainTitle = (card.title || '分享卡片').replace(/[\\/:*?"<>|\s]+/g, '-').slice(0, 24);
       const fileName = `分享卡片-${plainTitle}-${ratio === '3:4' ? '3x4' : '1x1'}.png`;
-      await downloadCardPng(cardRef.current, fileName);
+      await downloadCardPng(
+        { babyName, title: card.title, note: card.note, date: card.date, time: card.time, photo: card.photo, art: card.media, type: card.type, ratio },
+        fileName,
+      );
       toast('已开始下载 ' + fileName + '，请在浏览器的「下载」里查看', 'ok');
     } catch (e) {
       toast('生成图片失败：' + errMsg(e), 'err');
@@ -102,8 +109,8 @@ export function ShareCardDialog({
         <div className="share-stage">
           <div className="share-card" data-ratio={ratio} ref={cardRef}>
             <span className="share-card__tape" aria-hidden="true" />
-            <span className="share-card__sticker" aria-hidden="true">
-              <Icon name="heart" size="17px" />
+            <span className="share-card__sticker" aria-hidden="true" style={{ background: `var(${tone.bg})`, color: `var(${tone.ink})` }}>
+              <Icon name={meta.icon} size="18px" />
             </span>
             <div className="share-card__photo">
               {hasMedia ? (
