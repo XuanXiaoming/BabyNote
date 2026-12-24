@@ -1,6 +1,6 @@
 /* 统计图表：桌面端 + 手机端（与原型的 SVG 输出一致，入场动画沿用 tokens.css 的 .bar/.line/.dot） */
 
-import { hm, minutesText, sleepDayMinutes, sleepIntervalText, spanMinutes, type SleepDay } from '@/lib/data';
+import { hm, minutesText, sleepDayMinutes, type SleepDay, type SleepSegment } from '@/lib/data';
 
 export interface ChartPoint {
   label: string;
@@ -341,22 +341,29 @@ export function MobileBarChart({
 
 /* ---------- 睡眠作息时间轴（桌面端 + 手机端共用） ---------- */
 
-const SLEEP_ORIGIN = 12 * 60; /* 横轴从当天 12:00 到次日 12:00，跨夜睡眠连成一段 */
-const sleepOffset = (m: number) => (((m - SLEEP_ORIGIN) % 1440) + 1440) % 1440;
-const sleepPct = (m: number, len: number, which: 'left' | 'width') =>
-  which === 'left' ? (sleepOffset(m) / 1440) * 100 + '%' : (len / 1440) * 100 + '%';
+const sleepPct = (m: number, full = 1440) => Math.max(0, Math.min(100, (m / full) * 100));
+const sleepClock = (m: number) => (m >= 1440 ? '24:00' : hm(m));
+
+function segTitle(seg: SleepSegment): string {
+  const kindLabel = seg.kind === 'night' ? '夜睡' : '小睡';
+  const len = seg.end - seg.start;
+  const span = sleepClock(seg.start) + '–' + sleepClock(seg.end);
+  const cont = seg.continued ? '（跨夜延续）' : seg.continues ? '（跨夜前半段）' : '';
+  const full = seg.full && (seg.continued || seg.continues) && seg.fullMin ? ' · 整段 ' + seg.full + ' 共 ' + minutesText(seg.fullMin) : '';
+  return kindLabel + ' ' + span + cont + ' · 本段 ' + minutesText(len) + full;
+}
 
 /**
- * 每一天一行：横轴 24 小时（12:00 → 次日 12:00），蓝色条 = 夜间睡眠时段、黄色条 = 小睡时段，
- * 右侧写明起夜次数；鼠标悬停条形可看具体起止时间与时长。
+ * 每一天一行：横轴固定为当天 00:00 → 24:00（24 小时制），蓝色条 = 夜睡、黄色条 = 小睡；
+ * 跨夜睡眠按自然日拆开，例如 24 日 21:00–24:00 记在 24 日，25 日 00:00–08:00 记在 25 日。
  */
 export function SleepRhythmChart({ days, compact = false }: { days: SleepDay[]; compact?: boolean }) {
-  const axis = ['12:00', '18:00', '00:00', '06:00', '12:00'];
+  const axis = ['00:00', '06:00', '12:00', '18:00', '24:00'];
   return (
     <div
       className={'sleep-chart' + (compact ? ' sleep-chart--compact' : '')}
       role="img"
-      aria-label="最近 7 天睡眠作息时间轴：每天夜间睡眠与小睡的时间段，以及起夜次数"
+      aria-label="最近 7 天睡眠作息：每天 0 点到 24 点的夜睡与小睡时段，跨夜睡眠按天拆分，以及起夜次数"
     >
       <div className="sleep-row sleep-row--axis" aria-hidden="true">
         <span className="sleep-row__label" />
@@ -368,9 +375,8 @@ export function SleepRhythmChart({ days, compact = false }: { days: SleepDay[]; 
         <span className="sleep-wake-head">{compact ? '起夜' : '起夜次数'}</span>
       </div>
       {days.map((d) => {
-        const napLen = d.nap ? spanMinutes(d.nap) : 0;
-        const nightLen = d.night ? spanMinutes(d.night) : 0;
         const label = compact ? d.label.replace(/^\d+-/, '') + '日' : d.label;
+        const wakeText = d.wakes > 0 ? '起夜 ' + d.wakes + ' 次' : d.hasStart ? '整夜觉' : '跨夜';
         return (
           <div className="sleep-row" key={d.label}>
             <span className="sleep-row__label">{label}</span>
@@ -378,30 +384,34 @@ export function SleepRhythmChart({ days, compact = false }: { days: SleepDay[]; 
               {[25, 50, 75].map((p) => (
                 <i key={p} className="sleep-row__tick" style={{ left: p + '%' }} />
               ))}
-              {d.nap ? (
+              {d.segments.map((seg, i) => (
                 <span
-                  className="sleep-bar sleep-bar--nap"
-                  style={{ left: sleepPct(d.nap[0], napLen, 'left'), width: sleepPct(d.nap[0], napLen, 'width') }}
-                  title={'小睡 ' + sleepIntervalText(d.nap) + ' · ' + minutesText(napLen)}
+                  key={i}
+                  className={
+                    'sleep-bar sleep-bar--' +
+                    (seg.kind === 'night' ? 'night' : 'nap') +
+                    (seg.continued ? ' sleep-bar--cont' : '') +
+                    (seg.continues ? ' sleep-bar--continues' : '')
+                  }
+                  style={{ left: sleepPct(seg.start) + '%', width: Math.max(0.3, sleepPct(seg.end - seg.start)) + '%' }}
+                  title={segTitle(seg)}
                 />
-              ) : null}
-              {d.night ? (
-                <span
-                  className="sleep-bar sleep-bar--night"
-                  style={{ left: sleepPct(d.night[0], nightLen, 'left'), width: sleepPct(d.night[0], nightLen, 'width') }}
-                  title={'夜间睡眠 ' + sleepIntervalText(d.night) + ' · ' + minutesText(nightLen)}
-                />
-              ) : null}
+              ))}
             </div>
-            <span className={'sleep-wake' + (d.wakes > 0 ? ' is-on' : '')}>{d.wakes > 0 ? '起夜 ' + d.wakes + ' 次' : '整夜觉'}</span>
+            <span className={'sleep-wake' + (d.wakes > 0 ? ' is-on' : '') + (!d.hasStart && d.hasCont ? ' sleep-wake--cont' : '')}>
+              {wakeText}
+            </span>
           </div>
         );
       })}
       <div className="sleep-foot" aria-hidden="true">
         {days.map((d) => (
           <span key={d.label} className="sr-only">
-            {d.label}：{d.night ? '夜间 ' + hm(d.night[0]) + ' 到 ' + hm(d.night[1]) : '没有夜间睡眠'}
-            {d.nap ? '，小睡 ' + hm(d.nap[0]) + ' 到 ' + hm(d.nap[1]) : ''}，共 {minutesText(sleepDayMinutes(d))}，起夜 {d.wakes} 次
+            {d.label}：
+            {d.segments
+              .map((seg) => (seg.kind === 'night' ? '夜睡 ' : '小睡 ') + sleepClock(seg.start) + ' 到 ' + sleepClock(seg.end) + (seg.continued ? '（跨夜延续）' : ''))
+              .join('，')}
+            ，共 {minutesText(sleepDayMinutes(d))}，起夜 {d.wakes} 次
           </span>
         ))}
       </div>

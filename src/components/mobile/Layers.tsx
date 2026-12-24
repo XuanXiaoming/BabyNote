@@ -15,7 +15,12 @@ import {
   auditOptions,
   dateCN,
   filterAudit,
+  formatSleepDetail,
+  inferSleepKind,
+  normalizeSleepRange,
   normalizeTitle,
+  sleepEditPair,
+  sleepNoteFromDetail,
   sortVaccines,
   typeMeta,
   vaccineMonthLabel,
@@ -945,25 +950,33 @@ export interface RecordEditPatch {
   sleep?: { start: string; end: string; kind: string; wakes: number } | null;
 }
 
-/** 从记录里解析睡眠字段（优先结构化字段，老数据退回解析备注里的时间段） */
+/** 从记录里解析睡眠字段（优先结构化字段，老数据退回解析备注里的时间段），开始 / 结束补全为带日期的 datetime-local 值 */
 function parseSleepForEdit(rec: Rec): { start: string; end: string; kind: string; wake: number; note: string } {
   const src = rec.detail || '';
   const meta = rec.sleep;
+  const fallback = rec.date || TODAY;
+  let sRaw = '';
+  let eRaw = '';
+  let kindRaw = '';
+  let wake = 0;
   if (meta && meta.start && meta.end) {
-    const kind = meta.kind === '小睡' || meta.kind === '夜睡' ? meta.kind : '';
-    return { start: meta.start, end: meta.end, kind, wake: Math.max(0, Number(meta.wakes) || 0), note: src };
+    sRaw = meta.start;
+    eRaw = meta.end;
+    kindRaw = String(meta.kind || '');
+    wake = Math.max(0, Number(meta.wakes) || 0);
+  } else {
+    const m = src.match(/(\d{1,2}):(\d{2})\s*[–-]\s*(\d{1,2}):(\d{2})/);
+    const km = src.match(/·\s*(小睡|夜睡)/);
+    const wm = src.match(/起夜\s*(\d+)\s*次/);
+    const pad = (h: string) => (h.length < 2 ? '0' + h : h);
+    sRaw = m ? pad(m[1]) + ':' + m[2] : rec.time || '';
+    eRaw = m ? pad(m[3]) + ':' + m[4] : '';
+    kindRaw = km && (km[1] === '小睡' || km[1] === '夜睡') ? km[1] : '';
+    wake = wm ? parseInt(wm[1], 10) || 0 : 0;
   }
-  const m = src.match(/(\d{1,2}):(\d{2})\s*[–-]\s*(\d{1,2}):(\d{2})/);
-  const km = src.match(/·\s*(小睡|夜睡)/);
-  const wm = src.match(/起夜\s*(\d+)\s*次/);
-  const nm = src.match(/起夜\s*\d+\s*次\s*·\s*([\s\S]*)$/);
-  const pad = (h: string) => (h.length < 2 ? '0' + h : h);
-  const start = m ? pad(m[1]) + ':' + m[2] : rec.time || '';
-  const end = m ? pad(m[3]) + ':' + m[4] : '';
-  const kind = km && (km[1] === '小睡' || km[1] === '夜睡') ? km[1] : '';
-  const wake = wm ? parseInt(wm[1], 10) || 0 : 0;
-  const note = nm ? nm[1].trim() : m ? '' : src;
-  return { start, end, kind, wake, note };
+  const pair = sleepEditPair(fallback, sRaw, eRaw);
+  const kind = kindRaw === '夜睡' || kindRaw === '小睡' ? kindRaw : pair.range ? inferSleepKind(pair.range.startMin, pair.range.endMin, pair.range.cross) : '小睡';
+  return { start: pair.start, end: pair.end, kind, wake, note: sleepNoteFromDetail(src) };
 }
 
 export function RecordDetailLayer({
@@ -1094,25 +1107,23 @@ export function RecordDetailLayer({
       patch.weight = w;
       patch.title = [h != null ? `身高 ${h} cm` : '', w != null ? `体重 ${w} kg` : ''].filter(Boolean).join(' · ');
     } else if (rec.type === 'sleep') {
-      if (!/^\d{2}:\d{2}$/.test(sleepStart) || !/^\d{2}:\d{2}$/.test(sleepEnd)) {
+      if (!sleepStart || !sleepEnd) {
         toast('请选择开始时间和结束时间', 'err');
         return;
       }
-      const sm = parseInt(sleepStart.slice(0, 2), 10) * 60 + parseInt(sleepStart.slice(3, 5), 10);
-      const em = parseInt(sleepEnd.slice(0, 2), 10) * 60 + parseInt(sleepEnd.slice(3, 5), 10);
-      let dur = em - sm;
-      if (dur < 0) dur += 24 * 60;
-      if (dur <= 0) {
-        toast('结束时间不能与开始时间相同', 'err');
+      const range = normalizeSleepRange(editDate || TODAY, sleepStart, sleepEnd);
+      if (!range) {
+        toast('结束时间需要晚于开始时间', 'err');
         return;
       }
-      const hh = Math.floor(dur / 60);
-      const mm = dur % 60;
-      const kind = sleepKind === '小睡' || sleepKind === '夜睡' ? sleepKind : '';
-      patch.time = sleepStart;
+      const hh = Math.floor(range.durationMin / 60);
+      const mm = range.durationMin % 60;
+      const kind = sleepKind === '夜睡' ? '夜睡' : '小睡';
+      patch.date = range.startDate;
+      patch.time = range.startTime;
       patch.title = `睡眠 ${hh} 小时 ${mm} 分钟`;
       patch.detail = editDetail.trim();
-      patch.sleep = { start: sleepStart, end: sleepEnd, kind, wakes: sleepWake };
+      patch.sleep = { start: range.startDT, end: range.endDT, kind, wakes: sleepWake };
     } else {
       if (!/^\d{2}:\d{2}$/.test(editTime)) {
         toast('请选择记录时间', 'err');
@@ -1166,36 +1177,34 @@ export function RecordDetailLayer({
           <>
             <div className="form-scroll">
               <div className="form-body" id="recordEditBody">
-                <div className={rec.type === 'sleep' ? 'form-row' : 'form-row form-row--2'}>
-                  <div className="field">
-                    <label htmlFor="editDate">日期</label>
-                    <input className="input" type="date" id="editDate" max={TODAY} value={editDate} onChange={(e) => setEditDate(e.target.value)} />
-                  </div>
-                  {rec.type !== 'sleep' ? (
+                {rec.type !== 'sleep' ? (
+                  <div className="form-row form-row--2">
+                    <div className="field">
+                      <label htmlFor="editDate">日期</label>
+                      <input className="input" type="date" id="editDate" max={TODAY} value={editDate} onChange={(e) => setEditDate(e.target.value)} />
+                    </div>
                     <div className="field">
                       <label htmlFor="editTime">时间</label>
                       <input className="input" type="time" id="editTime" value={editTime} onChange={(e) => setEditTime(e.target.value)} />
                     </div>
-                  ) : null}
-                </div>
+                  </div>
+                ) : null}
                 {rec.type === 'sleep' ? (
                   <>
-                    <div className="form-row form-row--2">
-                      <div className="field">
-                        <label htmlFor="editSleepStart">开始时间 *</label>
-                        <input className="input" type="time" id="editSleepStart" value={sleepStart} onChange={(e) => setSleepStart(e.target.value)} />
-                      </div>
-                      <div className="field">
-                        <label htmlFor="editSleepEnd">结束时间 *</label>
-                        <input className="input" type="time" id="editSleepEnd" value={sleepEnd} onChange={(e) => setSleepEnd(e.target.value)} />
-                      </div>
+                    <div className="field">
+                      <label htmlFor="editSleepStart">开始时间 *</label>
+                      <input className="input" type="datetime-local" id="editSleepStart" value={sleepStart} onChange={(e) => setSleepStart(e.target.value)} />
                     </div>
                     <div className="field">
-                      <span className="field-label">睡眠类型（可选）</span>
+                      <label htmlFor="editSleepEnd">结束时间 *</label>
+                      <input className="input" type="datetime-local" id="editSleepEnd" value={sleepEnd} onChange={(e) => setSleepEnd(e.target.value)} />
+                    </div>
+                    <div className="field">
+                      <span className="field-label">睡眠类型</span>
                       <div className="chip-row" role="group" aria-label="睡眠类型">
-                        {(['', '小睡', '夜睡'] as const).map((k) => (
-                          <button key={k || 'none'} type="button" className="chip" aria-pressed={sleepKind === k} onClick={() => setSleepKind(k)}>
-                            {k || '不标记'}
+                        {(['小睡', '夜睡'] as const).map((k) => (
+                          <button key={k} type="button" className="chip" aria-pressed={sleepKind === k} onClick={() => setSleepKind(k)}>
+                            {k}
                           </button>
                         ))}
                       </div>
@@ -1242,7 +1251,7 @@ export function RecordDetailLayer({
                     <span>
                       {rec.type === 'growth'
                         ? '保存后标题会自动按身高体重重新生成（身高 x cm · 体重 y kg），统计曲线同步更新。'
-                        : '保存后标题与「睡眠作息」统计会自动按起止时间、小睡 / 夜睡、起夜次数重新计算。'}
+                        : '保存后标题与「睡眠作息」统计会自动按起止日期时间、小睡 / 夜睡、起夜次数重新计算，跨夜睡眠按两天显示。'}
                     </span>
                   </div>
                 ) : null}

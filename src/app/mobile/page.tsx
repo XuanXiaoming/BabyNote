@@ -336,7 +336,7 @@ export default function MobilePage() {
   };
 
   const onFormSaved = async (rec: MobileSaveRec) => {
-    const date = today;
+    const date = rec.date || today;
     try {
       if (rec.type === 'milestone' && rec.itemId) {
         await apiPost('/api/milestones/' + rec.itemId + '/record', {
@@ -361,6 +361,7 @@ export default function MobilePage() {
           photoMediaId: rec.photoMediaId,
           height: rec.height,
           weight: rec.weight,
+          sleep: rec.sleep,
         });
         closeLayer('formLayer');
         await refresh();
@@ -546,7 +547,7 @@ export default function MobilePage() {
       for (const d of drafts) {
         await apiPost('/api/records', {
           babyId: baby.id,
-          date: today,
+          date: (d.sleep && /^\d{4}-\d{2}-\d{2}T/.test(d.sleep.start) ? d.sleep.start.slice(0, 10) : '') || today,
           type: d.type,
           time: d.time,
           title: d.title,
@@ -1014,7 +1015,7 @@ export default function MobilePage() {
             <div className="legend">
               <span>
                 <i style={{ background: 'var(--blue)' }} />
-                夜间睡眠
+                夜睡
               </span>
               <span>
                 <i style={{ background: 'var(--yellow)' }} />
@@ -1028,7 +1029,7 @@ export default function MobilePage() {
             {stats.sleepDays.length ? (
               <>
                 <SleepRhythmChart days={stats.sleepDays} compact />
-                <div className="card-sub">横轴 12:00 → 次日 12:00 · 平均 {stats.avgSleep.hours} 小时 / 天 · 平均起夜 {stats.avgSleep.wakes} 次</div>
+                <div className="card-sub">横轴 00:00 → 24:00（24 小时制）· 跨夜睡眠按天拆分 · 平均 {stats.avgSleep.hours} 小时 / 天 · 平均起夜 {stats.avgSleep.wakes} 次</div>
               </>
             ) : (
               emptyBlock('最近 7 天还没有睡眠记录 · 在“+ → 睡眠”里记一次')

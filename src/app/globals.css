@@ -501,6 +501,10 @@ a { color: var(--blue-ink); }
 .sleep-bar:hover { transform: translateY(-1px); }
 .sleep-bar--night { background: var(--blue); }
 .sleep-bar--nap { background: var(--yellow); }
+/* 跨夜睡眠按天拆开：延续段边缘用虚线 + 小圆角提示可拼回整段 */
+.sleep-bar--cont { border-top-left-radius: 4px; border-bottom-left-radius: 4px; border-left-style: dashed; }
+.sleep-bar--continues { border-top-right-radius: 4px; border-bottom-right-radius: 4px; border-right-style: dashed; }
+.sleep-wake--cont { color: var(--ink-3); border-style: dashed; }
 .sleep-axis { display: flex; justify-content: space-between; font-family: var(--font-num); font-size: 11px; font-weight: 600; color: var(--ink-3); }
 .sleep-wake-head { font-size: 11px; font-weight: 700; color: var(--ink-3); white-space: nowrap; }
 .sleep-wake { justify-self: start; display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 999px; border: 1.5px solid var(--line-soft); background: var(--surface); font-size: 11.5px; font-weight: 700; color: var(--ink-3); white-space: nowrap; }

@@ -351,6 +351,7 @@ export default function DesktopPage() {
     try {
       if (editingId) {
         await apiPatch('/api/records/' + editingId, {
+          date: data.date,
           time: data.time,
           title: data.title,
           detail: data.detail,
@@ -358,12 +359,13 @@ export default function DesktopPage() {
           photoMediaId: data.photoMediaId,
           height: data.extra?.height,
           weight: data.extra?.weight,
+          sleep: data.sleep,
         });
         toast('修改已保存', 'ok');
       } else {
         await apiPost('/api/records', {
           babyId: babyDetail!.id,
-          date: tvDate(),
+          date: data.date || tvDate(),
           type: data.type,
           time: data.time,
           title: data.title,
@@ -371,6 +373,7 @@ export default function DesktopPage() {
           art: data.art,
           photoMediaId: data.photoMediaId,
           extra: data.extra,
+          sleep: data.sleep,
         });
         toast('新记录已保存', 'ok');
       }
@@ -1325,15 +1328,15 @@ export default function DesktopPage() {
       if (id === 'sleep') {
         return (
           <section className="card chart-card" data-card="sleep">
-            {head('sleep', '睡眠作息', '最近 7 天 · 每行一天（12:00 → 次日 12:00）')}
+            {head('sleep', '睡眠作息', '最近 7 天 · 每行一天（00:00 → 24:00，24 小时制）')}
             <div className="legend">
               <span>
                 <i style={{ background: 'var(--blue)' }} />
-                夜间睡眠时段
+                夜睡
               </span>
               <span>
                 <i style={{ background: 'var(--yellow)' }} />
-                小睡时段
+                小睡
               </span>
               <span>
                 <span className="legend-dot" />
@@ -1344,7 +1347,7 @@ export default function DesktopPage() {
               <>
                 <SleepRhythmChart days={stats.sleepDays} />
                 <p className="card-sub">
-                  平均 {stats.avgSleep.hours} 小时 / 天 · 平均起夜 {stats.avgSleep.wakes} 次 · 只统计有睡眠记录的天数 · 悬停条形可看具体起止时间
+                  平均 {stats.avgSleep.hours} 小时 / 天 · 平均起夜 {stats.avgSleep.wakes} 次 · 跨夜睡眠按天拆分（例如 24 日 21:00–24:00 记在 24 日，25 日 00:00–08:00 记在 25 日）· 悬停条形可看具体起止时间
                 </p>
               </>
             ) : (

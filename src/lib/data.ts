@@ -218,52 +218,158 @@ export function auditOptions(list: AuditEntry[]) {
   };
 }
 
-/* ---------- 睡眠作息（统计页「睡眠作息时间轴」示例数据） ---------- */
+/* ---------- 睡眠日期时间 ---------- */
+
+export interface SleepRange {
+  /** 完整 datetime-local 值 YYYY-MM-DDTHH:MM */
+  startDT: string;
+  endDT: string;
+  startDate: string;
+  startTime: string;
+  endDate: string;
+  endTime: string;
+  /** 从 0:00 起的分钟数 */
+  startMin: number;
+  endMin: number;
+  durationMin: number;
+  cross: boolean;
+}
+
+/** 解析睡眠时间：支持完整日期时间（YYYY-MM-DDTHH:MM）与老数据的纯时间（HH:MM，用 fallbackDate 补日期） */
+export function parseSleepDateTime(v: string, fallbackDate: string): { date: string; min: number; full: boolean } | null {
+  const raw = String(v || '').trim();
+  const full = /^(\d{4}-\d{2}-\d{2})[T ](\d{1,2}):(\d{2})/.exec(raw);
+  if (full) {
+    const h = parseInt(full[2], 10);
+    const mi = parseInt(full[3], 10);
+    if (h > 23 || mi > 59) return null;
+    return { date: full[1], min: h * 60 + mi, full: true };
+  }
+  const t = /^(\d{1,2}):(\d{2})$/.exec(raw);
+  if (t) {
+    const h = parseInt(t[1], 10);
+    const mi = parseInt(t[2], 10);
+    if (h > 23 || mi > 59) return null;
+    return { date: fallbackDate, min: h * 60 + mi, full: false };
+  }
+  return null;
+}
+
+function dateDayNum(date: string): number {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date || '');
+  if (!m) return NaN;
+  return Math.floor(Date.UTC(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10)) / 86400000);
+}
+
+/** 规范化睡眠起止（兼容老的纯时间：结束早于开始按跨夜到次日）；非法 / 结束不晚于开始返回 null */
+export function normalizeSleepRange(fallbackDate: string, startRaw: string, endRaw: string): SleepRange | null {
+  const s = parseSleepDateTime(startRaw, fallbackDate);
+  const e = parseSleepDateTime(endRaw, fallbackDate);
+  if (!s || !e) return null;
+  const endDate = !s.full && !e.full && e.min <= s.min ? shiftDate(s.date, 1) : e.full ? e.date : e.date;
+  const ds = dateDayNum(s.date);
+  const de = dateDayNum(endDate);
+  if (!isFinite(ds) || !isFinite(de)) return null;
+  const durationMin = (de - ds) * 1440 + e.min - s.min;
+  if (durationMin <= 0 || durationMin > 48 * 60) return null;
+  const startTime = hm(s.min);
+  const endTime = hm(e.min);
+  return {
+    startDT: s.date + 'T' + startTime,
+    endDT: endDate + 'T' + endTime,
+    startDate: s.date,
+    startTime,
+    endDate,
+    endTime,
+    startMin: s.min,
+    endMin: e.min,
+    durationMin,
+    cross: endDate !== s.date,
+  };
+}
+
+/** 睡眠记录 / 编辑表单回填：老数据（纯时间）自动补全日期，跨夜自动把结束日期放到次日 */
+export function sleepEditPair(fallbackDate: string, startRaw: string, endRaw: string): { start: string; end: string; range: SleepRange | null } {
+  const base = /^\d{4}-\d{2}-\d{2}$/.test(fallbackDate || '') ? fallbackDate : TODAY;
+  const r = normalizeSleepRange(base, startRaw, endRaw);
+  if (r) return { start: r.startDT, end: r.endDT, range: r };
+  const s = parseSleepDateTime(startRaw, base);
+  const start = s ? s.date + 'T' + hm(s.min) : base + 'T13:00';
+  const e = parseSleepDateTime(endRaw, base);
+  const end = e ? e.date + 'T' + hm(e.min) : base + 'T15:00';
+  return { start, end, range: null };
+}
+
+/** 没有明确类型的老睡眠记录 / AI 草稿按时间段推断：跨夜或 ≥5 小时 / 深夜开始 / 清晨结束算夜睡，其余算小睡 */
+export function inferSleepKind(startMin: number, endMin: number, cross = endMin <= startMin): '小睡' | '夜睡' {
+  const dur = cross ? endMin + 1440 - startMin : endMin - startMin;
+  if (cross || dur >= 300 || startMin >= 20 * 60 || endMin <= 7 * 60) return '夜睡';
+  return '小睡';
+}
+
+/** 从睡眠记录的 detail 文本里取出备注（剥掉开头的起止时间 / 小睡·夜睡 / 起夜次数） */
+export function sleepNoteFromDetail(detail: string): string {
+  let t = (detail || '').trim();
+  if (!t) return '';
+  const orig = t;
+  t = t.replace(/^(?:\d{1,2}-\d{2}\s+)?\d{1,2}:\d{2}\s*[–-]\s*(?:(?:\d{1,2}-\d{2})\s+)?\d{1,2}:\d{2}/, '');
+  t = t.replace(/^\s*·?\s*/, '');
+  t = t.replace(/^(?:小睡|夜睡)(?:\s*·\s*|\s+|$)/, '');
+  t = t.replace(/^起夜\s*\d+\s*次(?:\s*·\s*|\s+|$)/, '');
+  t = t.replace(/^\s*·\s*/, '').trim();
+  const changed = t !== orig;
+  return t || (changed ? '' : orig);
+}
+
+/** 统一生成睡眠记录的 detail 文本（同日只显示时间，跨夜带上日期） */
+export function formatSleepDetail(range: SleepRange, kind: string, wakes: number, note: string): string {
+  const span = range.cross
+    ? range.startDate.slice(5) + ' ' + range.startTime + ' – ' + range.endDate.slice(5) + ' ' + range.endTime
+    : range.startTime + ' – ' + range.endTime;
+  return span + ' · ' + kind + ' · 起夜 ' + wakes + ' 次' + (note ? ' · ' + note : '');
+}
+
+/* ---------- 睡眠作息（统计页「睡眠作息」图表） ---------- */
+
+export interface SleepSegment {
+  /** 当天 0:00 起分钟数（0 ~ 1440） */
+  start: number;
+  end: number;
+  kind: 'night' | 'nap';
+  /** 这一段是前一晚跨夜睡眠的后半段 */
+  continued?: boolean;
+  /** 这一段跨夜延续到次日 */
+  continues?: boolean;
+  /** 整段睡眠（含跨夜）的起止描述与总时长，用于悬停提示 */
+  full?: string;
+  fullMin?: number;
+}
 
 export interface SleepDay {
   /** 日期标签，如 12-13 */
   label: string;
-  /** 夜间睡眠时段 [开始分钟, 结束分钟]（分钟数自 0:00 起，结束 < 开始表示跨夜）；没有夜间睡眠记录时为 null */
-  night: [number, number] | null;
-  /** 午间小睡时段，可为空 */
-  nap: [number, number] | null;
-  /** 起夜次数 */
+  /** 当天 00:00 ~ 24:00 内所有睡眠片段（跨夜已按天拆开） */
+  segments: SleepSegment[];
+  /** 当天开始记录的睡眠里填写的起夜次数之和 */
   wakes: number;
-}
-
-/** 最近 7 天（12-13 ~ 12-19）睡眠作息，合计均值约 12.2 小时 / 天、起夜 1 次 / 天 */
-export const SLEEP_WEEK: SleepDay[] = [
-  { label: '12-13', night: [21 * 60, 7 * 60], nap: [13 * 60, 15 * 60 + 30], wakes: 1 },
-  { label: '12-14', night: [21 * 60 + 30, 6 * 60 + 50], nap: [12 * 60 + 50, 15 * 60 + 30], wakes: 2 },
-  { label: '12-15', night: [21 * 60 + 20, 7 * 60 + 20], nap: [13 * 60 + 10, 16 * 60 + 10], wakes: 1 },
-  { label: '12-16', night: [21 * 60 + 40, 7 * 60], nap: [13 * 60, 16 * 60 + 10], wakes: 0 },
-  { label: '12-17', night: [22 * 60, 6 * 60 + 40], nap: [13 * 60 + 10, 16 * 60], wakes: 1 },
-  { label: '12-18', night: [21 * 60 + 30, 6 * 60 + 50], nap: [13 * 60, 15 * 60 + 40], wakes: 1 },
-  { label: '12-19', night: [21 * 60 + 40, 6 * 60 + 40], nap: [13 * 60, 15 * 60 + 48], wakes: 1 },
-];
-
-/** 分钟 → HH:MM */
-export function hm(min: number): string {
-  const m = ((Math.round(min) % 1440) + 1440) % 1440;
-  return pad(Math.floor(m / 60)) + ':' + pad(m % 60);
-}
-
-/** 两时刻之间的分钟数（结束早于开始按跨夜 +24h 计） */
-export function spanMinutes(a: [number, number]): number {
-  return (a[1] - a[0] + 1440) % 1440 || 1440;
-}
-
-export function sleepIntervalText(a: [number, number]): string {
-  return hm(a[0]) + '–' + hm(a[1]);
+  /** 当天有新开始的睡眠 */
+  hasStart: boolean;
+  /** 当天只包含前一晚延续过来的睡眠 */
+  hasCont: boolean;
 }
 
 export function sleepDayMinutes(d: SleepDay): number {
-  return (d.night ? spanMinutes(d.night) : 0) + (d.nap ? spanMinutes(d.nap) : 0);
+  return d.segments.reduce((sum, seg) => sum + Math.max(0, seg.end - seg.start), 0);
 }
 
 /** 睡眠时长分钟 → “X 小时 Y 分钟” */
 export function minutesText(mins: number): string {
   return Math.floor(mins / 60) + ' 小时 ' + (mins % 60) + ' 分钟';
+}
+
+export function hm(min: number): string {
+  const m = ((Math.round(min) % 1440) + 1440) % 1440;
+  return pad(Math.floor(m / 60)) + ':' + pad(m % 60);
 }
 
 export function sleepAvgText(days: SleepDay[]): { hours: string; wakes: string } {

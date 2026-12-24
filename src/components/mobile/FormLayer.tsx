@@ -5,7 +5,7 @@ import { Art, Icon } from '../Icon';
 import { ToothPanel } from '../ToothPanel';
 import { processAndUploadPhoto, uploadMedia, compressImage } from '@/lib/upload-client';
 import { errMsg } from '@/lib/client-api';
-import { TODAY, nowTime, toothErupted, type MilestoneItem, type RecType, type ToastKind } from '@/lib/data';
+import { TODAY, formatSleepDetail, normalizeSleepRange, nowTime, toothErupted, type MilestoneItem, type RecType, type ToastKind } from '@/lib/data';
 import type { MobileBaby } from './types';
 
 export interface MobileSaveRec {
@@ -19,6 +19,7 @@ export interface MobileSaveRec {
   height?: number;
   weight?: number;
   date?: string;
+  sleep?: { start: string; end: string; kind: string; wakes: number } | null;
   itemId?: string | null;
 }
 
@@ -49,22 +50,16 @@ const FORM_TITLES: Record<string, string> = {
 
 const FEED_TYPES = ['母乳', '配方奶', '辅食', '其他'];
 const SLEEP_KINDS: { v: string; l: string }[] = [
-  { v: '', l: '不标记' },
   { v: '小睡', l: '小睡' },
   { v: '夜睡', l: '夜睡' },
 ];
 
+/** 开始 / 结束都是完整日期时间（datetime-local），时长 = 结束 - 开始；跨自然日标记为跨夜 */
 function sleepInfo(s: string, e: string): { dur: number; cross: boolean } | null {
   if (!s || !e) return null;
-  const sm = parseInt(s.slice(0, 2), 10) * 60 + parseInt(s.slice(3, 5), 10);
-  const em = parseInt(e.slice(0, 2), 10) * 60 + parseInt(e.slice(3, 5), 10);
-  let d = em - sm;
-  let cross = false;
-  if (d < 0) {
-    d += 24 * 60;
-    cross = true;
-  }
-  return { dur: d, cross };
+  const r = normalizeSleepRange(TODAY, s, e);
+  if (!r) return { dur: 0, cross: false };
+  return { dur: r.durationMin, cross: r.cross };
 }
 
 export function UploadFileCard({ upload }: { upload: UploadView }) {
@@ -118,8 +113,8 @@ export function FormLayer({ request, baby, onClose, onSaved, onToothDone, onToot
   const [ml, setMl] = useState('');
   const [content, setContent] = useState(request.prefill && type === 'note' ? request.prefill : '');
   const [note, setNote] = useState(request.prefill && type !== 'note' ? request.prefill : '');
-  const [start, setStart] = useState('13:00');
-  const [end, setEnd] = useState('15:00');
+  const [start, setStart] = useState(TODAY + 'T13:00');
+  const [end, setEnd] = useState(TODAY + 'T15:00');
   const [sleepKind, setSleepKind] = useState('小睡');
   const [wake, setWake] = useState(0);
   const [date, setDate] = useState(TODAY);
@@ -261,17 +256,18 @@ export function FormLayer({ request, baby, onClose, onSaved, onToothDone, onToot
       if (!start) errs.fStart = '请选择开始时间';
       if (!end) errs.fEnd = '请选择结束时间';
       if (Object.keys(errs).length) return failWith(errs);
-      const info = sleepInfo(start, end);
-      const dur = info ? info.dur : 0;
-      if (dur <= 0) return failWith({ fEnd: '结束时间需要晚于开始时间' });
-      const hh = Math.floor(dur / 60);
-      const mm = dur % 60;
-      const kind = sleepKind || '';
+      const range = normalizeSleepRange(TODAY, start, end);
+      if (!range) return failWith({ fEnd: '结束时间需要晚于开始时间' });
+      const hh = Math.floor(range.durationMin / 60);
+      const mm = range.durationMin % 60;
+      const kind = sleepKind === '夜睡' ? '夜睡' : '小睡';
       return attach({
         type: 'sleep',
-        time: start,
+        date: range.startDate,
+        time: range.startTime,
         title: '睡眠 ' + hh + ' 小时 ' + mm + ' 分钟',
-        detail: start + ' – ' + end + (kind ? ' · ' + kind : '') + ' · 起夜 ' + wake + ' 次' + (note.trim() ? ' · ' + note.trim() : ''),
+        detail: formatSleepDetail(range, kind, wake, note.trim()),
+        sleep: { start: range.startDT, end: range.endDT, kind, wakes: wake },
       });
     }
     if (type === 'diaper') {
@@ -587,7 +583,7 @@ export function FormLayer({ request, baby, onClose, onSaved, onToothDone, onToot
           </label>
           <input
             className="input"
-            type="time"
+            type="datetime-local"
             id="fStart"
             value={start}
             required
@@ -595,6 +591,7 @@ export function FormLayer({ request, baby, onClose, onSaved, onToothDone, onToot
             onChange={(e) => {
               setStart(e.target.value);
               clearError('fStart');
+              clearError('fEnd');
             }}
           />
           {errText('fStart')}
@@ -605,7 +602,7 @@ export function FormLayer({ request, baby, onClose, onSaved, onToothDone, onToot
           </label>
           <input
             className="input"
-            type="time"
+            type="datetime-local"
             id="fEnd"
             value={end}
             required
@@ -627,7 +624,7 @@ export function FormLayer({ request, baby, onClose, onSaved, onToothDone, onToot
         </div>
         <div className="field">
           <span className="field-label" id="sleepKindLabel">
-            睡眠类型（可选）
+            睡眠类型
           </span>
           {chipRow('sleepKind', SLEEP_KINDS, sleepKind, setSleepKind)}
         </div>

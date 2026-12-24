@@ -21,9 +21,9 @@ export async function POST(req: Request) {
     if (!babyId || !get('SELECT id FROM babies WHERE id = ?', [babyId])) throw new Error('宝宝档案不存在');
     const type = str(body.type) as RecType;
     if (ALLOWED.indexOf(type) === -1) throw new Error('不支持的记录类型');
-    const date = str(body.date) || todayStr();
+    let date = str(body.date) || todayStr();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('记录日期格式不正确');
-    const time = str(body.time) || timeStr();
+    let time = str(body.time) || timeStr();
     if (!/^\d{2}:\d{2}$/.test(time)) throw new Error('记录时间格式不正确');
     const title = str(body.title).trim();
     if (!title) throw new Error('记录标题不能为空');
@@ -51,13 +51,22 @@ export async function POST(req: Request) {
       const sl = body.sleep as Record<string, unknown>;
       const s = str(sl.start);
       const e = str(sl.end);
-      if (/^\d{2}:\d{2}$/.test(s) && /^\d{2}:\d{2}$/.test(e) && s !== e) {
+      const okDT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(s) && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(e);
+      const okT = /^\d{2}:\d{2}$/.test(s) && /^\d{2}:\d{2}$/.test(e) && s !== e;
+      if ((okDT && e > s) || okT) {
         sleepStart = s;
         sleepEnd = e;
         const k = str(sl.kind);
         sleepKind = k === '小睡' || k === '夜睡' ? k : null;
         const w = num(sl.wakes);
         sleepWakes = w != null ? Math.max(0, Math.min(12, Math.round(w))) : 0;
+        /* 睡眠记录的 date / time 以开始日期时间为准（跨夜记录归到开始日） */
+        if (okDT) {
+          date = s.slice(0, 10);
+          time = s.slice(11, 16);
+        }
+      } else {
+        throw new Error('请填写正确的开始和结束日期时间');
       }
     }
     const source = mapSource(body.source);

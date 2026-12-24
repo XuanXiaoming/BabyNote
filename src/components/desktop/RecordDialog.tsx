@@ -10,7 +10,12 @@ import {
   TODAY,
   TYPE_KEYS,
   TYPES,
+  formatSleepDetail,
+  inferSleepKind,
+  normalizeSleepRange,
   nowTime,
+  sleepEditPair,
+  sleepNoteFromDetail,
   toothCountOf,
   toothErupted,
   type BabyCommon,
@@ -35,6 +40,9 @@ export interface RecSaveData {
   /** 已上传照片的媒体 id */
   photoMediaId: string | null;
   extra?: { height: number; weight: number };
+  /** 睡眠记录：开始日期归为记录日期 */
+  date?: string;
+  sleep?: { start: string; end: string; kind: string; wakes: number } | null;
 }
 
 export interface RecDlgRequest {
@@ -72,7 +80,7 @@ interface UploadView {
 
 const REC_HINTS: Record<string, string> = {
   feed: '喂养只保留时间、类型、可选奶量和可选内容，不记录左右侧和时长。',
-  sleep: '填好开始和结束时间会自动算时长，跨夜自动加 24 小时；只保留起止时间、小睡/夜睡、起夜次数和备注。',
+  sleep: '开始和结束时间都包含日期（点输入框选日期与时间）；自动算时长，跨夜睡眠在统计里按两天显示；类型只需选小睡或夜睡。',
   diaper: '拉便记录只保留时间和备注，不记录其他细节。',
   growth: '身高体重会同步更新宝宝概览里的最新数值与统计图表。',
   tooth: '共 20 颗乳牙。点一颗还没长出的牙齿就记下它是第几颗和今天日期；同一时间冒出的几颗可以合并记录，点已长出的牙可改日期或删除。',
@@ -81,7 +89,6 @@ const REC_HINTS: Record<string, string> = {
 
 const FEED_TYPES = ['母乳', '配方奶', '辅食', '其他'];
 const SLEEP_KINDS: { v: string; l: string }[] = [
-  { v: '', l: '不标记' },
   { v: '小睡', l: '小睡' },
   { v: '夜睡', l: '夜睡' },
 ];
@@ -94,8 +101,8 @@ function recDefaultDraft(type: RecType, baby: DesktopBaby): Draft {
     ml: '',
     content: '',
     note: '',
-    start: '13:00',
-    end: '15:00',
+    start: TODAY + 'T13:00',
+    end: TODAY + 'T15:00',
     kind: type === 'sleep' ? '小睡' : '',
     wake: 0,
     date: TODAY,
@@ -131,21 +138,35 @@ function recDraftFrom(rec: Rec, baby: DesktopBaby, targetType: RecType): Draft {
     if (m) d.content = m[1].trim();
     d.note = detail.replace(/内容：[^·]+(·\s*)?/, '').trim();
   } else if (rec.type === 'sleep') {
-    m = detail.match(/(\d{1,2}:\d{2})\s*[–-]\s*(\d{1,2}:\d{2})/);
-    if (m) {
-      d.start = m[1];
-      d.end = m[2];
+    const fallbackDate = rec.date || TODAY;
+    let sRaw = '';
+    let eRaw = '';
+    let kindRaw = '';
+    let wakesRaw = 0;
+    if (rec.sleep && rec.sleep.start && rec.sleep.end) {
+      sRaw = rec.sleep.start;
+      eRaw = rec.sleep.end;
+      kindRaw = String(rec.sleep.kind || '');
+      wakesRaw = Math.max(0, Number(rec.sleep.wakes) || 0);
+    } else {
+      m = detail.match(/(\d{1,2}:\d{2})\s*[–-]\s*(\d{1,2}:\d{2})/);
+      if (m) {
+        sRaw = m[1];
+        eRaw = m[2];
+      } else {
+        sRaw = rec.time || '';
+      }
+      const km = detail.match(/·\s*(小睡|夜睡)/);
+      kindRaw = km ? km[1] : '';
+      const wm = detail.match(/起夜\s*(\d+)\s*次/);
+      wakesRaw = wm ? parseInt(wm[1], 10) || 0 : 0;
     }
-    m = detail.match(/·\s*(小睡|夜睡)/);
-    d.kind = m ? m[1] : '';
-    m = detail.match(/起夜\s*(\d+)\s*次/);
-    if (m) d.wake = parseInt(m[1], 10);
-    d.note = detail
-      .replace(/^\d{1,2}:\d{2}\s*[–-]\s*\d{1,2}:\d{2}/, '')
-      .replace(/·\s*(小睡|夜睡)/, '')
-      .replace(/·\s*起夜\s*\d+\s*次/, '')
-      .replace(/^·\s*/, '')
-      .trim();
+    const pair = sleepEditPair(fallbackDate, sRaw, eRaw);
+    d.start = pair.start;
+    d.end = pair.end;
+    d.wake = wakesRaw;
+    d.kind = kindRaw === '夜睡' || kindRaw === '小睡' ? kindRaw : pair.range ? inferSleepKind(pair.range.startMin, pair.range.endMin, pair.range.cross) : '小睡';
+    d.note = sleepNoteFromDetail(detail);
   } else if (rec.type === 'growth') {
     m = title.match(/身高\s*([\d.]+)\s*cm/);
     if (m) d.height = m[1];
@@ -163,15 +184,9 @@ function recDraftFrom(rec: Rec, baby: DesktopBaby, targetType: RecType): Draft {
 }
 
 function sleepMinutes(start: string, end: string): { dur: number; cross: boolean } {
-  const sm = parseInt(start.slice(0, 2), 10) * 60 + parseInt(start.slice(3, 5), 10);
-  const em = parseInt(end.slice(0, 2), 10) * 60 + parseInt(end.slice(3, 5), 10);
-  let d = em - sm;
-  let cross = false;
-  if (d < 0) {
-    d += 1440;
-    cross = true;
-  }
-  return { dur: d, cross };
+  const r = normalizeSleepRange(TODAY, start, end);
+  if (!r) return { dur: 0, cross: false };
+  return { dur: r.durationMin, cross: r.cross };
 }
 
 interface RecordDialogProps {
@@ -307,18 +322,21 @@ export function RecordDialog({
         fail({ rfEnd: '请选择结束时间' });
         return null;
       }
-      const { dur } = sleepMinutes(d.start, d.end);
-      if (dur <= 0) {
+      const range = normalizeSleepRange(TODAY, d.start, d.end);
+      if (!range) {
         fail({ rfEnd: '结束时间需要晚于开始时间' });
         return null;
       }
-      const kind = d.kind || '';
+      const dur = range.durationMin;
+      const kind = d.kind === '夜睡' ? '夜睡' : '小睡';
       const noteS = d.note.trim();
       return attachMedia({
         type: 'sleep',
-        time: d.start,
+        date: range.startDate,
+        time: range.startTime,
         title: '睡眠 ' + Math.floor(dur / 60) + ' 小时 ' + (dur % 60) + ' 分钟',
-        detail: d.start + ' – ' + d.end + (kind ? ' · ' + kind : '') + ' · 起夜 ' + d.wake + ' 次' + (noteS ? ' · ' + noteS : ''),
+        detail: formatSleepDetail(range, kind, d.wake, noteS),
+        sleep: { start: range.startDT, end: range.endDT, kind, wakes: d.wake },
       });
     }
     if (type === 'growth') {
@@ -620,13 +638,14 @@ export function RecordDialog({
             </label>
             <input
               className="input"
-              type="time"
+              type="datetime-local"
               id="rfStart"
               value={draft.start}
               aria-invalid={errors.rfStart ? 'true' : undefined}
               onChange={(e) => {
                 patch({ start: e.target.value });
                 clearErr('rfStart');
+                clearErr('rfEnd');
               }}
             />
             {errHtml('rfStart')}
@@ -637,7 +656,7 @@ export function RecordDialog({
             </label>
             <input
               className="input"
-              type="time"
+              type="datetime-local"
               id="rfEnd"
               value={draft.end}
               aria-invalid={errors.rfEnd ? 'true' : undefined}
@@ -660,7 +679,7 @@ export function RecordDialog({
         <div className="rec-cols">
           <div className="field">
             <span className="field-label" id="rfSleepLbl">
-              睡眠类型（可选）
+              睡眠类型
             </span>
             <div className="chip-row od-cluster" role="group" aria-labelledby="rfSleepLbl" style={{ '--od-gap': '6px' } as CSSProperties}>
               {SLEEP_KINDS.map((o) => chip('sleepKind', o.v, o.l, o.v === draft.kind, (v) => patch({ kind: v })))}

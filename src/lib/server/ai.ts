@@ -1,4 +1,5 @@
 import { getSetting } from './db';
+import { hm, inferSleepKind, shiftDate } from '@/lib/data';
 
 /* ============================================================
    DeepSeek：对话整理（Chat Completions）+ 语音识别（/v1/tools/asr）
@@ -208,6 +209,26 @@ function toMinutes(t: string): number {
   return h * 60 + m;
 }
 
+function dayNumOf(date: string): number {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date || '');
+  if (!m) return NaN;
+  return Math.floor(Date.UTC(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10)) / 86400000);
+}
+
+/** AI 输出的睡眠时间：优先完整日期时间 YYYY-MM-DDTHH:MM，也兼容只给 HH:MM（用今天补日期） */
+function normSleepDT(v: unknown, fallbackDate: string): { date: string; min: number; full: boolean } | null {
+  const s = String(v ?? '').replace(/：/g, ':').trim();
+  const fm = /^(\d{4}-\d{2}-\d{2})[T ]?(\d{1,2}):(\d{2})/.exec(s);
+  if (fm) {
+    const h = Math.min(23, Math.max(0, parseInt(fm[2], 10)));
+    const mi = Math.min(59, Math.max(0, parseInt(fm[3], 10)));
+    return { date: fm[1], min: h * 60 + mi, full: true };
+  }
+  const t = normTime(v, '');
+  if (!t) return null;
+  return { date: fallbackDate, min: toMinutes(t), full: false };
+}
+
 export function normalizeDrafts(rawItems: unknown[], ctx: { today: string; now: string }): AiDraft[] {
   const drafts: AiDraft[] = [];
   const arr = Array.isArray(rawItems) ? rawItems : [];
@@ -232,14 +253,23 @@ export function normalizeDrafts(rawItems: unknown[], ctx: { today: string; now: 
       if (note) fields.push({ label: '备注', value: note });
       drafts.push({ key, type: 'feed', time, title, detail: note, fields });
     } else if (type === 'sleep') {
-      const start = normTime(it.start, '');
-      const end = normTime(it.end, '');
-      if (!start || !end) continue;
-      let dur = toMinutes(end) - toMinutes(start);
-      if (dur < 0) dur += 1440;
+      const s = normSleepDT(it.start, ctx.today);
+      const e = normSleepDT(it.end, ctx.today);
+      if (!s || !e) continue;
+      let endDate = e.date;
+      if (!s.full && !e.full && e.min <= s.min) endDate = shiftDate(s.date, 1);
+      const ds = dayNumOf(s.date);
+      const de = dayNumOf(endDate);
+      if (!isFinite(ds) || !isFinite(de)) continue;
+      const dur = (de - ds) * 1440 + e.min - s.min;
       if (dur <= 0) continue;
+      const startTime = hm(s.min);
+      const endTime = hm(e.min);
+      const startDT = s.date + 'T' + startTime;
+      const endDT = endDate + 'T' + endTime;
+      const cross = endDate !== s.date;
       const kindRaw = String(it.kind || '').trim();
-      const kind = kindRaw === '小睡' || kindRaw === '夜睡' ? kindRaw : '';
+      const kind = kindRaw === '小睡' || kindRaw === '夜睡' ? kindRaw : inferSleepKind(s.min, e.min, cross);
       const wakeNum = Number(it.wake ?? it.wakes ?? 0);
       const wake = isFinite(wakeNum) ? Math.max(0, Math.min(12, Math.round(wakeNum))) : 0;
       const note = String(it.note || '').trim();
@@ -247,15 +277,15 @@ export function normalizeDrafts(rawItems: unknown[], ctx: { today: string; now: 
       const mm = dur % 60;
       const title = `睡眠 ${hh} 小时 ${mm} 分钟`;
       const fields: { label: string; value: string }[] = [
-        { label: '开始', value: start },
-        { label: '结束', value: end },
+        { label: '开始', value: startDT.replace('T', ' ') },
+        { label: '结束', value: endDT.replace('T', ' ') },
         { label: '时长', value: `${hh} 小时 ${mm} 分钟` },
+        { label: '类型', value: kind },
+        { label: '起夜', value: wake + ' 次' },
       ];
-      if (kind) fields.push({ label: '类型', value: kind });
-      fields.push({ label: '起夜', value: wake + ' 次' });
       if (note) fields.push({ label: '备注', value: note });
-      /* 备注默认留空；起止时间 / 类型 / 起夜次数作为结构化字段保存，统计图表直接读取 */
-      drafts.push({ key, type: 'sleep', time: start, title, detail: note, sleep: { start, end, kind, wakes: wake }, fields });
+      /* 备注默认留空；起止日期时间 / 类型 / 起夜次数作为结构化字段保存，统计图表直接读取 */
+      drafts.push({ key, type: 'sleep', time: startTime, title, detail: note, sleep: { start: startDT, end: endDT, kind, wakes: wake }, fields });
     } else if (type === 'diaper') {
       const time = normTime(it.time, ctx.now);
       const note = String(it.note || '').trim();
@@ -309,13 +339,13 @@ const PARSE_SYSTEM = `你是「宝宝成长记」App 的记录整理助手。用
 
 只允许输出以下 5 种 type，不要输出出牙和里程碑：
 1. feed（喂养）：{"type":"feed","time":"HH:MM","feedType":"母乳|配方奶|辅食|其他","ml":数字(可选，单位毫升),"content":"内容文本(可选)","note":"备注(可选)"}
-2. sleep（睡眠）：{"type":"sleep","start":"HH:MM","end":"HH:MM","kind":"小睡|夜睡|空字符串","wake":起夜次数整数(默认0),"note":"备注(可选)"}；结束时间早于开始时间表示跨夜
+2. sleep（睡眠）：{"type":"sleep","start":"YYYY-MM-DDTHH:MM","end":"YYYY-MM-DDTHH:MM","kind":"小睡|夜睡","wake":起夜次数整数(默认0),"note":"备注(可选)"}；开始和结束都必须带日期，按当前日期时间换算（例：当前 12-25 早上说“昨晚9点睡到今天早上8点” → start 2026-12-24T21:00，end 2026-12-25T08:00）；kind 只能是“小睡”或“夜睡”，没说明时按时间段判断（跨夜或 ≥5 小时算夜睡，其余算小睡）
 3. diaper（拉便）：{"type":"diaper","time":"HH:MM","note":"备注(可选)"}
 4. growth（身高体重）：{"type":"growth","height":厘米数字(可选),"weight":公斤数字(可选),"note":"备注(可选)"}
 5. note（其他备注）：{"type":"note","time":"HH:MM","content":"文字内容"}
 
 规则：
-- 时间一律 24 小时制 HH:MM；用户说“下午三点”= 15:00，“晚上八点半”= 20:30；没提到时间就用当前时间。
+- 时间一律 24 小时制；用户说“下午三点”= 15:00，“晚上八点半”= 20:30；没提到时间就用当前时间，睡眠的起止要带上日期（YYYY-MM-DDTHH:MM）。
 - 只提取用户明确说到的内容，不要编造没有提到的数据或事件；同一件事不要重复拆。
 - 数字只输出纯数字（如 120、76.5），不要带单位。
 - 输出必须是合法 JSON 对象：{"items":[...]}，不要输出任何 JSON 以外的文字。`;

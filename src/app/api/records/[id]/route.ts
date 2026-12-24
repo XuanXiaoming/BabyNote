@@ -71,13 +71,21 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         const sl = body.sleep as Record<string, unknown>;
         const s = str(sl.start);
         const e = str(sl.end);
-        if (!/^\d{2}:\d{2}$/.test(s) || !/^\d{2}:\d{2}$/.test(e)) throw new Error('请填写开始时间和结束时间');
+        const okDT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(s) && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(e);
+        const okT = /^\d{2}:\d{2}$/.test(s) && /^\d{2}:\d{2}$/.test(e);
+        if (!okDT && !okT) throw new Error('请选择开始和结束日期时间');
+        if (okDT && e <= s) throw new Error('结束时间需要晚于开始时间');
+        if (okT && s === e) throw new Error('结束时间需要晚于开始时间');
         const k = str(sl.kind);
         const w = num(sl.wakes);
         next.sleep_start = s;
         next.sleep_end = e;
         next.sleep_kind = k === '小睡' || k === '夜睡' ? k : null;
         next.sleep_wakes = w != null ? Math.max(0, Math.min(12, Math.round(w))) : 0;
+        if (okDT) {
+          next.date = s.slice(0, 10);
+          next.time = s.slice(11, 16);
+        }
       }
     }
     if (row.type === 'growth') {
