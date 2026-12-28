@@ -1260,7 +1260,18 @@ export default function MobilePage() {
                       </div>
                     </div>
 
-                    <div className="m-filter" role="search" aria-label="查找记录（日期与分类）">
+                    <div className="m-filter" role="search" aria-label="查找记录（排序、日期与分类）">
+                      <button
+                        type="button"
+                        className={'icon-btn m-filter__sort' + (sortOrder === 'asc' ? ' is-asc' : '')}
+                        id="sortToggle"
+                        data-order={sortOrder}
+                        aria-label={sortOrder === 'desc' ? '当前按时间倒序，点击切换为正序' : '当前按时间正序，点击切换为倒序'}
+                        title={sortOrder === 'desc' ? '时间倒序（点击切换为正序）' : '时间正序（点击切换为倒序）'}
+                        onClick={() => setSortOrder((o) => (o === 'desc' ? 'asc' : 'desc'))}
+                      >
+                        <Icon name="swap" size="19px" />
+                      </button>
                       <DatePickButton
                         value={tlDate}
                         onChange={setTlDate}
@@ -1291,16 +1302,6 @@ export default function MobilePage() {
                         {tlList.length} 条
                       </span>
                       <span className="card-sub od-fill">{tlDate || tlType ? '查找结果' : '全部记录'} · 按日期分隔 · 点条目看详情</span>
-                      <button
-                        type="button"
-                        className="sec-head__more sort-toggle"
-                        id="sortToggle"
-                        aria-label={sortOrder === 'desc' ? '当前按时间倒序，点击切换为正序' : '当前按时间正序，点击切换为倒序'}
-                        onClick={() => setSortOrder((o) => (o === 'desc' ? 'asc' : 'desc'))}
-                      >
-                        <Icon name="swap" size="16px" />
-                        {sortOrder === 'desc' ? '时间倒序' : '时间正序'}
-                      </button>
                     </div>
                     <div className="timeline" id="todayTimeline">
                       {renderTimeline()}
