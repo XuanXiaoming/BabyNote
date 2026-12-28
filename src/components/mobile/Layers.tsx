@@ -12,26 +12,20 @@ import {
   EMPTY_AUDIT_FILTERS,
   MS_AGES,
   TODAY,
-  addMonths,
   auditOptions,
   dateCN,
   filterAudit,
-  formatSleepDetail,
   inferSleepKind,
   normalizeSleepRange,
   normalizeTitle,
   sleepEditPair,
   sleepNoteFromDetail,
-  sortVaccines,
   typeMeta,
-  vaccineMonthLabel,
   type AuditEntry,
   type AuditFilters,
-  type MilestoneItem,
   type Rec,
   type RecType,
   type ToastKind,
-  type VaccineItem,
 } from '@/lib/data';
 import type { ApiBackup, ApiBabyProfile } from '@/lib/api-types';
 import type { MobileBaby } from './types';
@@ -1439,118 +1433,6 @@ export function RecordDetailLayer({
         )}
       </div>
       {editPhotoCrop.dialog}
-    </div>
-  );
-}
-
-/* ============================================================
-   疫苗接种清单（全屏弹层，手机端只读：点 ✓ 完成 / 取消完成）
-   ============================================================ */
-
-export function VaccineLayer({
-  baby,
-  onToggle,
-  onClose,
-}: {
-  baby: MobileBaby;
-  onToggle: (v: VaccineItem) => Promise<void>;
-  onClose: () => void;
-}) {
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const { pending, done } = sortVaccines(baby.vaccines, baby.birthDate, baby.today);
-  const todayMs = new Date(baby.today + 'T00:00:00').getTime();
-
-  const toggle = async (v: VaccineItem) => {
-    if (busyId) return;
-    setBusyId(v.id);
-    try {
-      await onToggle(v);
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const row = (v: VaccineItem) => {
-    const plan = baby.birthDate ? addMonths(baby.birthDate, v.month) : '';
-    const overdueDays = !v.done && plan ? Math.floor((todayMs - new Date(plan + 'T00:00:00').getTime()) / 86400000) : 0;
-    return (
-      <div key={v.id} className={'card vaccine-row' + (v.done ? ' is-done' : '')} data-vaccine={v.id}>
-        <button
-          type="button"
-          className="vaccine-check"
-          aria-pressed={v.done}
-          disabled={busyId === v.id}
-          aria-label={v.done ? '取消完成 ' + v.name : '标记完成 ' + v.name}
-          onClick={() => toggle(v)}
-        >
-          {v.done ? <Icon name="check" size="18px" /> : busyId === v.id ? <span className="spin">…</span> : null}
-        </button>
-        <div className="vaccine-row__main">
-          <div className="vaccine-row__name">
-            {v.name}
-            {v.dose ? <span className="badge badge--muted">{v.dose}</span> : null}
-            {overdueDays > 0 ? <span className="badge badge--c">已逾期 {overdueDays} 天</span> : null}
-          </div>
-          <div className="vaccine-row__sub">
-            <span>{vaccineMonthLabel(v.month)}</span>
-            {plan ? <span>· 计划 {plan}</span> : null}
-            {v.note ? <span>· {v.note}</span> : null}
-            {v.done && v.doneDate ? <span>· 完成于 {v.doneDate}</span> : null}
-          </div>
-        </div>
-      </div>
-    );
-  };
-
-  return (
-    <div className="layer layer--full" id="vaccineLayer">
-      <div className="layer__panel" role="dialog" aria-modal="true" aria-labelledby="vaccineTitle">
-        <div className="sheet-head" style={{ paddingTop: 6 }}>
-          <button type="button" className="icon-btn icon-btn--plain" aria-label="返回" onClick={onClose}>
-            <Icon name="chevron-left" size="22px" />
-          </button>
-          <h3 id="vaccineTitle">疫苗接种</h3>
-          <span className="badge badge--y" id="vacPendingBadge">
-            {pending.length} 项待接种
-          </span>
-        </div>
-        <div className="form-scroll">
-          <div className="form-body" id="vaccineBody">
-            <p className="card-sub">
-              {baby.name} · 按接种月份排好的清单：越接近今天的越靠上；已完成按完成时间倒序排在下面。点 ○ 标记完成，点已完成的 ✓ 取消完成。
-            </p>
-            {!pending.length && !done.length ? (
-              <div className="empty">
-                <span aria-hidden="true">
-                  <Mascot kind="rabbit" size={96} />
-                </span>
-                <span className="empty__title">还没有疫苗项目</span>
-                <span style={{ fontSize: 13.5 }}>请到桌面端「疫苗接种」页添加。</span>
-              </div>
-            ) : (
-              <>
-                <div className="sec-head" style={{ marginTop: 2 }}>
-                  <h3>待接种</h3>
-                  <span className="badge badge--b">{pending.length}</span>
-                </div>
-                {pending.length ? <div className="vaccine-list">{pending.map(row)}</div> : <p className="card-sub">所有疫苗都已完成啦。</p>}
-                {done.length ? (
-                  <>
-                    <div className="sec-head">
-                      <h3>已完成</h3>
-                      <span className="badge badge--m">{done.length}</span>
-                    </div>
-                    <div className="vaccine-list">{done.map(row)}</div>
-                  </>
-                ) : null}
-              </>
-            )}
-            <p className="card-sub" style={{ textAlign: 'center' }}>
-              增删改疫苗项目、修改完成日期请在桌面端「疫苗接种」页操作
-            </p>
-          </div>
-        </div>
-      </div>
     </div>
   );
 }

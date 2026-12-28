@@ -18,7 +18,6 @@ import {
   nowTime,
   sleepEditPair,
   sleepNoteFromDetail,
-  toothCountOf,
   toothErupted,
   type BabyCommon,
   type Rec,
@@ -229,7 +228,7 @@ export function RecordDialog({
 }: RecordDialogProps) {
   const rec = request.record;
   const [type, setType] = useState<RecType>(request.type);
-  const [editingId, setEditingId] = useState<string | null>(rec && rec.type !== 'tooth' ? rec.id : null);
+  const [editingId] = useState<string | null>(rec && rec.type !== 'tooth' ? rec.id : null);
   const [draft, setDraft] = useState<Draft>(() => (rec ? recDraftFrom(rec, baby, request.type) : recDefaultDraft(request.type, baby)));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [upload, setUpload] = useState<UploadView | null>(null);

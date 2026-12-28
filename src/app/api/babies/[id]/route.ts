@@ -1,6 +1,6 @@
 import { auditCtxFromRequest, get, removeMediaIfOrphan, run, stampStr, tx, writeAudit, todayStr, type BabyRow } from '@/lib/server/db';
 import { fail, json, readJson, str } from '@/lib/server/http';
-import { mapBaby, mediaUrl } from '@/lib/server/state';
+import { mapBaby } from '@/lib/server/state';
 
 export const dynamic = 'force-dynamic';
 

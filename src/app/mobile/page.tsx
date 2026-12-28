@@ -13,7 +13,6 @@ import type { ShareCardData } from '@/components/mobile/Layers';
 import { DatePickButton } from '@/components/DatePickButton';
 import { PillSelect } from '@/components/PillSelect';
 import { WidgetTools } from '@/components/WidgetTools';
-import { ToothPanel } from '@/components/ToothPanel';
 import type { MobileBaby } from '@/components/mobile/types';
 
 /* 按需加载：统计图表、AI / 表单 / 分享 / 导入导出 / 审计 / 档案等全屏层只在用到时才下载并渲染 */
@@ -30,12 +29,13 @@ const DataLayer = dynamic(() => import('@/components/mobile/Layers').then((m) =>
 const MsManageLayer = dynamic(() => import('@/components/mobile/Layers').then((m) => m.MsManageLayer), { ssr: false });
 const RecordDetailLayer = dynamic(() => import('@/components/mobile/Layers').then((m) => m.RecordDetailLayer), { ssr: false });
 const ShareLayer = dynamic(() => import('@/components/mobile/Layers').then((m) => m.ShareLayer), { ssr: false });
+const ToothPanel = dynamic(() => import('@/components/ToothPanel').then((m) => m.ToothPanel), { ssr: false });
 import { apiDelete, apiGet, apiPatch, apiPost, errMsg } from '@/lib/client-api';
 import { uploadCroppedPhotoPair } from '@/lib/upload-client';
 import { usePhotoCrop } from '@/lib/usePhotoCrop';
 import { chartRange, computeBabyStats } from '@/lib/stats-client';
 import type { ApiSettings, ApiState } from '@/lib/api-types';
-import { TODAY, TYPES, TYPE_KEYS, addMonths, dateCN, nowTime, sortVaccines, vaccineMonthLabel, weekdayCN, type AuditEntry, type Rec, type RecType, type ToastKind, type VaccineItem } from '@/lib/data';
+import { TODAY, TYPES, TYPE_KEYS, addMonths, dateCN, sortVaccines, vaccineMonthLabel, weekdayCN, type AuditEntry, type Rec, type RecType, type VaccineItem } from '@/lib/data';
 import { dateLabelYMD, groupByDate, selectTimelineMobile } from '@/lib/timeline';
 import { useIncrementalLimit } from '@/lib/useIncrementalLimit';
 import { useWidgetOrder } from '@/lib/useWidgetOrder';
@@ -182,7 +182,6 @@ export default function MobilePage() {
     { teeth: 'milestone' },
   );
 
-  const [backupRunning, setBackupRunning] = useState(false);
   const [statsRefreshing, setStatsRefreshing] = useState(false);
   const statsTimer = useRef<number | null>(null);
   /* 真机模式：手机上全屏铺满（不画手机壳/假状态栏）；桌面打开仍是手机壳预览。?frame=0/1 可强制 */
@@ -643,20 +642,6 @@ export default function MobilePage() {
     toast('主题已切换为「' + THEME_LABEL[p] + '」', 'info');
   };
 
-  const runBackup = async () => {
-    if (backupRunning) return;
-    setBackupRunning(true);
-    try {
-      const r = await apiPost<{ backup: { name: string } }>('/api/backups', { note: '手动备份' });
-      await refresh();
-      toast('备份成功：' + r.backup.name + '（保留最近 3 份）', 'ok');
-    } catch (e) {
-      toast(errMsg(e), 'err');
-    } finally {
-      setBackupRunning(false);
-    }
-  };
-
   const refreshStats = async () => {
     if (statsRefreshing) return;
     setStatsRefreshing(true);
@@ -806,7 +791,7 @@ export default function MobilePage() {
             </div>
             {r.media || r.photo ? (
               <div className="tl-card__media art-thumb" style={{ border: '2px solid var(--line)' }}>
-                {r.photo ? <img className="photo-thumb" src={r.photo} alt="记录照片" /> : <Art kind={r.media as string} />}
+                {r.photo ? <img className="photo-thumb" src={r.photo} alt="记录照片" loading="lazy" decoding="async" /> : <Art kind={r.media as string} />}
               </div>
             ) : null}
             {r.detail ? <p className="tl-card__detail">{r.detail}</p> : null}
@@ -881,7 +866,7 @@ export default function MobilePage() {
     }
     return list.map((m) => {
       if (m.recorded) {
-        const mediaHtml = m.photo ? <img className="photo-thumb" src={m.photo} alt={m.title + ' 的照片'} /> : m.media ? <Art kind={m.media} /> : null;
+        const mediaHtml = m.photo ? <img className="photo-thumb" src={m.photo} alt={m.title + ' 的照片'} loading="lazy" decoding="async" /> : m.media ? <Art kind={m.media} /> : null;
         return (
           <div
             key={m.id}
@@ -2026,12 +2011,6 @@ export default function MobilePage() {
                         </div>
                         <div className="card card--flat">
                           <p className="detail-note">{currentMs.note || '还没有写备注。'}</p>
-                        </div>
-                        <div className="inline-note">
-                          <span>
-                            <Icon name="info" size="16px" />
-                          </span>
-                          <span>同一个里程碑每个宝宝只记录一次；点右上角铅笔可编辑照片、日期和备注，点“分享”会用当前照片生成图片卡片。</span>
                         </div>
                       </>
                     )}

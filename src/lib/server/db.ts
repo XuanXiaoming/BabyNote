@@ -383,6 +383,63 @@ export function removeMediaIfOrphan(mediaId: string | null | undefined) {
   }
 }
 
+/**
+ * 清理没有任何引用的媒体（裁切图 / 原图 / 头像 / 重要资料都检查）：
+ * 1. 删除 media 表中不再被 records / milestones / babies / baby_docs 引用的行和磁盘文件；
+ * 2. 删除 media 目录里已经不在 media 表中的残留文件。
+ * olderThanMs > 0 时只清理早于该时长的孤儿资源，避免误删用户正在编辑、尚未保存的上传。
+ */
+export function cleanupOrphanMedia(olderThanMs = 0): { removedRows: number; removedFiles: number; bytes: number } {
+  const now = Date.now();
+  const isOldEnough = (timeMs: number) => olderThanMs <= 0 || !isFinite(timeMs) || now - timeMs >= olderThanMs;
+  const orphans = all<{ id: string; ext: string; size: number; created_at: string }>(
+    `SELECT m.id, m.ext, m.size, m.created_at FROM media m
+     WHERE NOT EXISTS (SELECT 1 FROM records r WHERE r.photo_media_id = m.id OR r.photo_original_media_id = m.id)
+       AND NOT EXISTS (SELECT 1 FROM milestones mi WHERE mi.photo_media_id = m.id OR mi.photo_original_media_id = m.id)
+       AND NOT EXISTS (SELECT 1 FROM babies b WHERE b.avatar_media_id = m.id)
+       AND NOT EXISTS (SELECT 1 FROM baby_docs d WHERE d.media_id = m.id)`,
+  );
+  let removedRows = 0;
+  let bytes = 0;
+  for (const row of orphans) {
+    const created = Date.parse(String(row.created_at || '').replace(' ', 'T'));
+    if (!isOldEnough(created)) continue;
+    run('DELETE FROM media WHERE id = ?', [row.id]);
+    try {
+      fs.rmSync(mediaPath(row), { force: true });
+    } catch {
+      /* ignore */
+    }
+    removedRows++;
+    bytes += Number(row.size) || 0;
+  }
+  /* 磁盘上存在但 media 表里完全没有记录的文件（异常中断 / 手动拷贝残留） */
+  let removedFiles = 0;
+  try {
+    const known = new Set(all<{ id: string; ext: string }>('SELECT id, ext FROM media').map((r) => r.id + r.ext));
+    const dir = mediaDir();
+    if (fs.existsSync(dir)) {
+      for (const name of fs.readdirSync(dir)) {
+        if (known.has(name)) continue;
+        const fp = path.join(dir, name);
+        try {
+          const st = fs.statSync(fp);
+          if (!st.isFile()) continue;
+          if (!isOldEnough(st.mtimeMs)) continue;
+          fs.rmSync(fp, { force: true });
+          removedFiles++;
+          bytes += st.size || 0;
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+  return { removedRows, removedFiles, bytes };
+}
+
 /* ---------- 宝宝 / 模板 ---------- */
 
 export interface BabyRow {

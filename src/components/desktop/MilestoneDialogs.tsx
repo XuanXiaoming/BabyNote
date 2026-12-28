@@ -3,11 +3,10 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Dialog } from '../Dialog';
 import { Art, Icon, Mascot } from '../Icon';
-import { MS_AGES, TODAY, normalizeTitle, nowTime, type MilestoneItem, type ToastKind } from '@/lib/data';
+import { MS_AGES, TODAY, normalizeTitle, type MilestoneItem, type ToastKind } from '@/lib/data';
 import { uploadCroppedPhotoPair } from '@/lib/upload-client';
 import { apiPatch, errMsg } from '@/lib/client-api';
 import { usePhotoCrop } from '@/lib/usePhotoCrop';
-import { downloadCardPng } from '@/lib/share-png';
 
 /* ============================================================
    选择要记录的固定里程碑项目
@@ -930,7 +929,6 @@ export function MsDetailDialog({
             <div className="card card--flat">
               <p style={{ fontSize: 14.5, lineHeight: 1.7, overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{item.note || '暂无备注'}</p>
             </div>
-            <p className="card-sub">同一个里程碑每个宝宝只记录一次；点下方或右上角「分享」查看分享卡片并保存 PNG。</p>
           </>
         )}
       </div>

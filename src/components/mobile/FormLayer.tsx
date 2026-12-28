@@ -1,8 +1,8 @@
 'use client';
 
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import dynamic from 'next/dynamic';
 import { Art, Icon } from '../Icon';
-import { ToothPanel } from '../ToothPanel';
 import { uploadCroppedPhotoPair, uploadMedia, compressImage } from '@/lib/upload-client';
 import { errMsg } from '@/lib/client-api';
 import { usePhotoCrop } from '@/lib/usePhotoCrop';
@@ -41,6 +41,9 @@ export interface UploadView {
   srcMB: number;
   outMB: number;
 }
+
+/* 牙齿圆形牙弓只在“出牙”表单里用到，按需加载避免拖慢其他记录表单 */
+const ToothPanel = dynamic(() => import('../ToothPanel').then((m) => m.ToothPanel), { ssr: false });
 
 const FORM_TITLES: Record<string, string> = {
   feed: '喂养记录',

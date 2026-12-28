@@ -12,7 +12,6 @@ import type { ShareCardInfo } from '@/components/desktop/ShareCardDialog';
 import { DatePickButton } from '@/components/DatePickButton';
 import { PillSelect } from '@/components/PillSelect';
 import { WidgetTools } from '@/components/WidgetTools';
-import { ToothPanel } from '@/components/ToothPanel';
 
 /* 按需加载：弹窗、图表、档案页、分享窗口体积较大，只在真正打开对应界面时才下载对应 chunk，减小首屏 JS */
 const DesktopLineChart = dynamic(() => import('@/components/Charts').then((m) => m.DesktopLineChart), { ssr: false });
@@ -28,13 +27,14 @@ const ShareCardDialog = dynamic(() => import('@/components/desktop/ShareCardDial
 const AiKeyField = dynamic(() => import('@/components/AiKeyField').then((m) => m.AiKeyField), { ssr: false });
 const BabyProfile = dynamic(() => import('@/components/BabyProfile').then((m) => m.BabyProfile), { ssr: false });
 const VaccineBrief = dynamic(() => import('@/components/VaccineBrief').then((m) => m.VaccineBrief), { ssr: false });
+const ToothPanel = dynamic(() => import('@/components/ToothPanel').then((m) => m.ToothPanel), { ssr: false });
 import { useTheme } from '@/components/ThemeProvider';
 import { api, apiDelete, apiGet, apiPatch, apiPost, downloadBlob, errMsg, fileNameFromDisposition } from '@/lib/client-api';
 import { chartRange, computeBabyStats } from '@/lib/stats-client';
 import { useIncrementalLimit } from '@/lib/useIncrementalLimit';
 import { useWidgetOrder } from '@/lib/useWidgetOrder';
 import { dateLabelYMD, groupByDate, selectTimeline } from '@/lib/timeline';
-import type { ApiBabyDetail, ApiSettings, ApiState } from '@/lib/api-types';
+import type { ApiSettings, ApiState } from '@/lib/api-types';
 import {
   EMPTY_AUDIT_FILTERS,
   TODAY,
@@ -122,10 +122,6 @@ function formatSize(bytes: number): string {
   if (bytes < 1024) return bytes + ' B';
   if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
   return (bytes / 1048576).toFixed(1) + ' MB';
-}
-
-function plainName(n: string) {
-  return n.replace(/[【】[\]]/g, '');
 }
 
 export default function DesktopPage() {
@@ -739,12 +735,12 @@ export default function DesktopPage() {
   );
 
   const recMediaHtml = (r: Rec) => {
-    if (r.photo) return <img className="photo-thumb" src={r.photo} alt="记录照片" />;
+    if (r.photo) return <img className="photo-thumb" src={r.photo} alt="记录照片" loading="lazy" decoding="async" />;
     if (r.media) return <Art kind={r.media} />;
     return null;
   };
   const msMediaHtml = (m: MilestoneItem) => {
-    if (m.photo) return <img className="photo-thumb" src={m.photo} alt={m.title + ' 的照片'} />;
+    if (m.photo) return <img className="photo-thumb" src={m.photo} alt={m.title + ' 的照片'} loading="lazy" decoding="async" />;
     if (m.media) return <Art kind={m.media} />;
     return null;
   };

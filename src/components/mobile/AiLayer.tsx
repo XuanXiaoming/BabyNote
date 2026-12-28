@@ -36,7 +36,7 @@ interface AiLayerProps {
  * 点麦克风说话 → 上传录音转文字（DeepSeek ASR，音频不保存）→ 自动整理成草稿 → 逐条勾选确认保存。
  * 也可以直接打字 / 修改转写文字，停顿后自动重新整理。
  */
-export function AiLayer({ aiKeySet, initialText, onTextChange, onClose, onGoSettings, onSaveDrafts, onFallback, toast }: AiLayerProps) {
+export function AiLayer({ aiKeySet, initialText, onTextChange, onClose, onGoSettings, onSaveDrafts, onFallback }: AiLayerProps) {
   const [view, setView] = useState<'input' | 'fail'>('input');
   const [text, setTextState] = useState(initialText);
   const [recording, setRecording] = useState(false);
