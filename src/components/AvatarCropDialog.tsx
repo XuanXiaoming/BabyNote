@@ -3,25 +3,43 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Icon } from './Icon';
 
-interface AvatarCropDialogProps {
+export interface ImageCropDialogProps {
   open: boolean;
   /** 待裁剪图片的 object URL */
   src: string | null;
   onCancel: () => void;
-  /** 确认裁剪：回调收到 512×512 JPEG Blob；抛错时弹窗保持打开并显示错误 */
+  /** 确认裁剪：回调收到 outputSize × outputSize JPEG Blob；抛错时弹窗保持打开并显示错误 */
   onConfirm: (blob: Blob) => Promise<void>;
+  /** 弹窗标题（默认头像裁剪） */
+  title?: string;
+  /** 说明文案 */
+  hint?: string;
+  /** 裁剪区域形状：头像 = 圆形遮罩（输出仍是方形）；记录照片 = 方形 */
+  shape?: 'circle' | 'square';
+  /** 输出边长（像素） */
+  outputSize?: number;
+  confirmLabel?: string;
 }
 
-const OUT_SIZE = 512;
-
-/** 头像裁剪弹窗：拖动图片调整位置 + 滑块缩放，裁剪为正方形（展示时圆形容器裁切）后输出 512px JPEG */
-export function AvatarCropDialog({ open, src, onCancel, onConfirm }: AvatarCropDialogProps) {
+/** 通用图片裁剪弹窗：拖动图片调整位置 + 滑块缩放，输出 1:1 正方形 JPEG；头像用圆形遮罩，记录照片用方形 */
+export function ImageCropDialog({
+  open,
+  src,
+  onCancel,
+  onConfirm,
+  title = '裁剪头像',
+  hint = '拖动图片调整位置，滑块缩放；头像会按中间圆形区域裁剪。',
+  shape = 'circle',
+  outputSize = 512,
+  confirmLabel = '使用这张照片',
+}: ImageCropDialogProps) {
   const [vp, setVp] = useState(280);
   const [nat, setNat] = useState<{ w: number; h: number } | null>(null);
   const [zoom, setZoom] = useState(1);
   const [tx, setTx] = useState(0);
   const [ty, setTy] = useState(0);
   const [busy, setBusy] = useState(false);
+  const OUT_SIZE = outputSize;
   const [err, setErr] = useState('');
   const stageRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
@@ -154,14 +172,14 @@ export function AvatarCropDialog({ open, src, onCancel, onConfirm }: AvatarCropD
       className="crop-modal"
       role="dialog"
       aria-modal="true"
-      aria-labelledby="avatarCropTitle"
+      aria-labelledby="imageCropTitle"
       onClick={(e) => {
         if (e.target === e.currentTarget && !busy) onCancel();
       }}
     >
       <div className="crop-card">
         <div className="crop-head">
-          <h3 id="avatarCropTitle">裁剪头像</h3>
+          <h3 id="imageCropTitle">{title}</h3>
           <button type="button" className="icon-btn icon-btn--plain" aria-label="取消裁剪" disabled={busy} onClick={onCancel}>
             <Icon name="close" size="20px" />
           </button>
@@ -182,7 +200,7 @@ export function AvatarCropDialog({ open, src, onCancel, onConfirm }: AvatarCropD
               style={{ width: dw, height: dh, left: tx, top: ty }}
             />
           ) : null}
-          <div className="crop-mask" aria-hidden="true" />
+          <div className={'crop-mask' + (shape === 'square' ? ' crop-mask--square' : '')} aria-hidden="true" />
           {err ? <div className="crop-err">{err}</div> : null}
         </div>
         <label className="crop-zoom">
@@ -199,7 +217,7 @@ export function AvatarCropDialog({ open, src, onCancel, onConfirm }: AvatarCropD
           />
           <span className="crop-zoom__val">{Math.round(zoom * 100)}%</span>
         </label>
-        <p className="card-sub">拖动图片调整位置，滑块缩放；头像会按中间圆形区域裁剪。</p>
+        <p className="card-sub">{hint}</p>
         <div className="crop-foot">
           <button type="button" className="btn btn--ghost" disabled={busy} onClick={onCancel}>
             取消
@@ -212,10 +230,13 @@ export function AvatarCropDialog({ open, src, onCancel, onConfirm }: AvatarCropD
             ) : (
               <Icon name="check" size="17px" />
             )}
-            {busy ? '上传中…' : '使用这张照片'}
+            {busy ? '上传中…' : confirmLabel}
           </button>
         </div>
       </div>
     </div>
   );
 }
+
+/** 头像裁剪沿用原导出名 */
+export const AvatarCropDialog = ImageCropDialog;

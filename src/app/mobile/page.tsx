@@ -32,6 +32,7 @@ const RecordDetailLayer = dynamic(() => import('@/components/mobile/Layers').the
 const ShareLayer = dynamic(() => import('@/components/mobile/Layers').then((m) => m.ShareLayer), { ssr: false });
 import { apiDelete, apiGet, apiPatch, apiPost, errMsg } from '@/lib/client-api';
 import { processAndUploadPhoto } from '@/lib/upload-client';
+import { usePhotoCrop } from '@/lib/usePhotoCrop';
 import { chartRange, computeBabyStats } from '@/lib/stats-client';
 import type { ApiSettings, ApiState } from '@/lib/api-types';
 import { TODAY, TYPES, TYPE_KEYS, addMonths, dateCN, nowTime, sortVaccines, vaccineMonthLabel, weekdayCN, type AuditEntry, type Rec, type RecType, type ToastKind, type VaccineItem } from '@/lib/data';
@@ -205,6 +206,8 @@ export default function MobilePage() {
   const [currentMsId, setCurrentMsId] = useState<string | null>(null);
   const [msEditing, setMsEditing] = useState(false);
   const [msSaving, setMsSaving] = useState(false);
+  const [msClearId, setMsClearId] = useState<string | null>(null);
+  const [msClearing, setMsClearing] = useState(false);
   const [msEdit, setMsEdit] = useState<{
     date: string;
     time: string;
@@ -500,6 +503,8 @@ export default function MobilePage() {
     setMsEdit((prev) => ({ ...prev, photoUrl: null, photoId: null, art: null }));
   };
 
+  const msPhotoCropHook = usePhotoCrop({ toast, onCropped: (file) => pickMsPhoto(file) });
+
   const saveMsEdit = async () => {
     if (!currentMs || msSaving) return;
     if (msEdit.uploadText) {
@@ -534,6 +539,23 @@ export default function MobilePage() {
     } catch (e) {
       setMsSaving(false);
       toast(errMsg(e), 'err');
+    }
+  };
+
+  /* 清除里程碑记录：保留卡片，清空照片 / 日期时间 / 备注并删除时间线记录 */
+  const clearMsRecord = async (id: string) => {
+    if (msClearing) return;
+    setMsClearing(true);
+    try {
+      await apiDelete('/api/milestones/' + id + '/record');
+      setMsClearId(null);
+      if (currentMsId === id) closeLayer('detailLayer');
+      await refresh();
+      toast('已清除记录：照片、时间和备注已移除，可重新记录', 'info');
+    } catch (e) {
+      toast(errMsg(e), 'err');
+    } finally {
+      setMsClearing(false);
     }
   };
 
@@ -852,7 +874,20 @@ export default function MobilePage() {
       if (m.recorded) {
         const mediaHtml = m.photo ? <img className="photo-thumb" src={m.photo} alt={m.title + ' 的照片'} /> : m.media ? <Art kind={m.media} /> : null;
         return (
-          <button key={m.id} type="button" className="card ms-card" onClick={() => openDetail(m.id)}>
+          <div
+            key={m.id}
+            className="card ms-card ms-card--recorded"
+            role="button"
+            tabIndex={0}
+            onClick={() => openDetail(m.id)}
+            onKeyDown={(e) => {
+              if (e.target !== e.currentTarget) return;
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                openDetail(m.id);
+              }
+            }}
+          >
             {mediaHtml ? (
               <span className="ms-card__media art-thumb" style={{ display: 'block' }}>
                 {mediaHtml}
@@ -865,6 +900,19 @@ export default function MobilePage() {
                 </span>
               </span>
             )}
+            <button
+              type="button"
+              className="btn btn--ghost btn--sm ms-card__clear"
+              id={'msClearBtn-' + m.id}
+              onClick={(e) => {
+                e.stopPropagation();
+                setMsClearId(m.id);
+              }}
+              aria-label={'清除「' + m.title + '」的记录'}
+            >
+              <Icon name="trash" size="13px" />
+              清除记录
+            </button>
             <span className="ms-card__body">
               <span className="ms-card__title">{m.title}</span>
               {m.note ? <span className="ms-card__note od-clamp-2">{m.note}</span> : null}
@@ -876,12 +924,10 @@ export default function MobilePage() {
                     已记录
                   </span>
                 </span>
-                <span className="ms-card__more">
-                  查看详情 <Icon name="chevron-right" size="15px" />
-                </span>
+                <span className="ms-card__more">查看详情 <Icon name="chevron-right" size="15px" /></span>
               </span>
             </span>
-          </button>
+          </div>
         );
       }
       return (
@@ -1788,6 +1834,50 @@ export default function MobilePage() {
             </div>
           ) : null}
 
+          {/* 清除里程碑记录确认 */}
+          {msClearId ? (
+            (() => {
+              const cm = catalog.find((x) => x.id === msClearId);
+              if (!cm) return null;
+              return (
+                <div
+                  className="crop-modal"
+                  id="msClearModal"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-labelledby="msClearTitle"
+                  onClick={(e) => {
+                    if (e.target === e.currentTarget && !msClearing) setMsClearId(null);
+                  }}
+                >
+                  <div className="crop-card">
+                    <div className="crop-head">
+                      <h3 id="msClearTitle">清除里程碑记录？</h3>
+                      <button type="button" className="icon-btn icon-btn--plain" aria-label="取消清除" disabled={msClearing} onClick={() => setMsClearId(null)}>
+                        <Icon name="close" size="20px" />
+                      </button>
+                    </div>
+                    <div className="card card--flat">
+                      <b>{cm.title}</b>
+                      <p className="card-sub" style={{ marginTop: 4 }}>
+                        {cm.date} {cm.time} · 已记录
+                      </p>
+                    </div>
+                    <p className="card-sub">固定项目卡片会保留并恢复为“未记录”；已填写的照片、日期 / 时间与备注会被清空，时间线里的对应记录和照片文件一起删除，之后可以重新记录。</p>
+                    <div className="crop-foot">
+                      <button type="button" className="btn btn--ghost" disabled={msClearing} onClick={() => setMsClearId(null)}>
+                        取消
+                      </button>
+                      <button type="button" className="btn btn--danger" id="msClearConfirm" disabled={msClearing} onClick={() => void clearMsRecord(cm.id)}>
+                        {msClearing ? '清除中…' : '确认清除'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()
+          ) : null}
+
           {/* 里程碑详情（可点编辑按钮修改照片 / 日期 / 时间 / 备注） */}
           {isOpen('detailLayer') && currentMs ? (
             <div className="layer layer--full" id="detailLayer" style={layerStyle('detailLayer')} onClick={backdropClick}>
@@ -1869,7 +1959,7 @@ export default function MobilePage() {
                             className="sr-only"
                             aria-label="选择里程碑照片（可从相册选择或拍照）"
                             onChange={(e) => {
-                              void pickMsPhoto(e.target.files && e.target.files[0]);
+                              msPhotoCropHook.open(e.target.files && e.target.files[0]);
                               e.target.value = '';
                             }}
                           />
@@ -1979,6 +2069,7 @@ export default function MobilePage() {
                   </div>
                 )}
               </div>
+              {msPhotoCropHook.dialog}
             </div>
           ) : null}
 

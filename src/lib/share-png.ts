@@ -305,12 +305,15 @@ export async function renderCardPng(data: ShareCardDrawData, fileName: string, t
 
   const gap = 3;
   const textH = kickerH + gap + titleH + (noteLines.length ? gap + noteH : 0) + gap + dateH;
-  const textTop = LH - pad - 2 - textH;
-  const photoX = pad;
+  /* 照片统一 1:1 方形：宽度不超过内容区，高度 = 剩余空间（文字多时方形略缩小并水平居中），与上传时的裁剪比例一致，不再二次裁切 */
+  const photoGap = 8;
+  const maxSide = LH - pad - pad - 2 - textH - photoGap;
+  const side = Math.max(80, Math.min(LW - pad * 2, maxSide));
+  const photoW = side;
+  const photoH = side;
+  const photoX = (LW - side) / 2;
   const photoY = pad;
-  const photoW = LW - pad * 2;
-  const photoBottom = textTop - 8;
-  const photoH = Math.max(80, photoBottom - photoY);
+  const textTop = photoY + side + photoGap;
 
   /* ---- 2. 卡片底（透明圆角外） ---- */
   const cardRx: Corner = [18, 22, 20, 24];

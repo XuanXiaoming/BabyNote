@@ -112,20 +112,22 @@ export function ShareCardDialog({
             <span className="share-card__sticker" aria-hidden="true" style={{ background: `var(${tone.bg})`, color: `var(${tone.ink})` }}>
               <Icon name={meta.icon} size="18px" />
             </span>
-            <div className="share-card__photo">
-              {hasMedia ? (
-                card.photo ? (
-                  <img className="photo-thumb" src={card.photo} alt="分享卡片照片" />
+            <div className="share-card__media">
+              <div className="share-card__photo">
+                {hasMedia ? (
+                  card.photo ? (
+                    <img className="photo-thumb" src={card.photo} alt="分享卡片照片" />
+                  ) : (
+                    <Art kind={card.media as string} />
+                  )
                 ) : (
-                  <Art kind={card.media as string} />
-                )
-              ) : (
-                <div className="share-card__blank">
-                  <Mascot kind="rabbit" size={60} />
-                  <b>去拍一张</b>
-                  <span>还没有照片，留白等你来补</span>
-                </div>
-              )}
+                  <div className="share-card__blank">
+                    <Mascot kind="rabbit" size={60} />
+                    <b>去拍一张</b>
+                    <span>还没有照片，留白等你来补</span>
+                  </div>
+                )}
+              </div>
             </div>
             <div className="share-card__text">
               <span className="share-card__kicker">

@@ -5,6 +5,7 @@ import { Dialog } from '../Dialog';
 import { Icon, Art } from '../Icon';
 import { ToothPanel } from '../ToothPanel';
 import { processAndUploadPhoto } from '@/lib/upload-client';
+import { usePhotoCrop } from '@/lib/usePhotoCrop';
 import { errMsg } from '@/lib/client-api';
 import {
   TODAY,
@@ -268,6 +269,9 @@ export function RecordDialog({
     }
   };
 
+  /* 选择照片后先 1:1 裁剪，再进入原有压缩上传流程 */
+  const photoCrop = usePhotoCrop({ toast, onCropped: (file) => handleFile(file) });
+
   /* ---------- 校验 ---------- */
   const errHtml = (id: string) =>
     errors[id] ? (
@@ -524,7 +528,7 @@ export function RecordDialog({
           className="sr-only"
           aria-label="选择照片文件"
           onChange={(e) => {
-            handleFile(e.target.files && e.target.files[0]);
+            photoCrop.open(e.target.files && e.target.files[0]);
             e.target.value = '';
           }}
         />
@@ -897,6 +901,7 @@ export function RecordDialog({
           <span>{REC_HINTS[type]}</span>
         </div>
       )}
+      {photoCrop.dialog}
     </Dialog>
   );
 }

@@ -5,6 +5,7 @@ import { Art, Icon } from '../Icon';
 import { ToothPanel } from '../ToothPanel';
 import { processAndUploadPhoto, uploadMedia, compressImage } from '@/lib/upload-client';
 import { errMsg } from '@/lib/client-api';
+import { usePhotoCrop } from '@/lib/usePhotoCrop';
 import { TODAY, formatSleepDetail, normalizeSleepRange, nowTime, toothErupted, type MilestoneItem, type RecType, type ToastKind } from '@/lib/data';
 import type { MobileBaby } from './types';
 
@@ -209,6 +210,10 @@ export function FormLayer({ request, baby, onClose, onSaved, onToothDone, onToot
     }
   };
 
+  /* 照片统一先 1:1 裁剪再进入原有压缩上传流程 */
+  const cropKindRef = useRef<'record' | 'milestone'>('record');
+  const photoCrop = usePhotoCrop({ toast, onCropped: (file) => uploadPhoto(file, cropKindRef.current) });
+
   /* ---------- 读数与校验 ---------- */
   const readForm = (): MobileSaveRec | null => {
     const attach = (obj: Omit<MobileSaveRec, 'art' | 'photoMediaId'>): MobileSaveRec => ({
@@ -410,7 +415,8 @@ export function FormLayer({ request, baby, onClose, onSaved, onToothDone, onToot
           className="sr-only"
           aria-label="选择照片（可从相册选择或拍照）"
           onChange={(e) => {
-            uploadPhoto(e.target.files && e.target.files[0], 'record');
+            cropKindRef.current = 'record';
+            photoCrop.open(e.target.files && e.target.files[0]);
             e.target.value = '';
           }}
         />
@@ -715,7 +721,8 @@ export function FormLayer({ request, baby, onClose, onSaved, onToothDone, onToot
                 className="sr-only"
                 aria-label="选择里程碑照片（可从相册选择或拍照）"
                 onChange={(e) => {
-                  uploadPhoto(e.target.files && e.target.files[0], 'milestone');
+                  cropKindRef.current = 'milestone';
+                  photoCrop.open(e.target.files && e.target.files[0]);
                   e.target.value = '';
                 }}
               />
@@ -852,6 +859,7 @@ export function FormLayer({ request, baby, onClose, onSaved, onToothDone, onToot
           )}
         </div>
       </div>
+      {photoCrop.dialog}
     </div>
   );
 }

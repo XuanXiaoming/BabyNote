@@ -211,7 +211,9 @@ dialog::backdrop { background: rgba(20, 16, 10, .48); }
 .detail-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: start; }
 .share-card { width: 100%; max-width: 280px; aspect-ratio: 3 / 4; background-color: var(--surface); background-image: var(--paper-noise); background-size: 160px 160px; border: 2.5px solid var(--line); border-radius: 18px 22px 20px 24px / 22px 18px 24px 20px; box-shadow: 5px 6px 0 var(--shadow); padding: 12px; display: flex; flex-direction: column; gap: 8px; position: relative; overflow: hidden; justify-self: center; }
 .share-card[data-ratio="1:1"] { aspect-ratio: 1 / 1; max-width: 300px; }
-.share-card__photo { flex: 1 1 0; min-height: 0; border: 2px solid var(--line); border-radius: 12px 14px 13px 15px; overflow: hidden; background: var(--art-bg); position: relative; }
+.share-card__media { flex: 1 1 0; min-height: 0; min-width: 0; display: grid; place-items: center; container-type: size; }
+.share-card__photo { flex: none; width: 100%; aspect-ratio: 1 / 1; min-height: 0; border: 2px solid var(--line); border-radius: 12px 14px 13px 15px; overflow: hidden; background: var(--art-bg); position: relative; }
+@supports (width: 1cqw) { .share-card__photo { width: min(100cqw, 100cqh); } }
 .share-card__photo .art { width: 100%; height: 100%; }
 .share-card__blank { position: absolute; inset: 0; display: grid; place-items: center; align-content: center; gap: 4px; text-align: center; padding: 10px; border: 2px dashed var(--line-soft); border-radius: 10px; background: var(--surface-2); }
 .share-card__blank b { font-family: var(--font-hand); font-size: 18px; }
@@ -340,3 +342,26 @@ a.btn { text-decoration: none; }
 .share-dlg .seg { justify-content: center; }
 .share-dlg .share-stage { display: grid; gap: 8px; justify-items: center; width: 100%; }
 #shareCardDialog .share-card { max-width: 270px; }
+
+/* ---------- 照片统一 1:1 方形 + 里程碑卡片观感优化 + 清除记录 ---------- */
+.tl-row__media .art-thumb { width: 76px; aspect-ratio: 1 / 1; overflow: hidden; }
+.tl-row__media .art-thumb > img { width: 100%; height: 100%; object-fit: cover; }
+.tl-row__media .art-thumb > svg { width: 100%; height: 100%; display: block; }
+.tl-card-d .art-thumb { aspect-ratio: 1 / 1; overflow: hidden; }
+.tl-card-d .art-thumb > img { width: 100%; height: 100%; object-fit: cover; }
+.tl-card-d .art-thumb > svg { width: 100%; height: 100%; display: block; }
+.detail-media { width: min(100%, 380px); margin-inline: auto; aspect-ratio: 1 / 1; overflow: hidden; position: relative; }
+.detail-media .photo-thumb { width: 100%; height: 100%; max-height: none; object-fit: cover; }
+.detail-media > svg { width: 100%; height: 100%; display: block; }
+.ms-detail-media { width: min(100%, 360px); margin-inline: auto; aspect-ratio: 1 / 1; overflow: hidden; }
+.ms-detail-media .photo-thumb { width: 100%; height: 100%; max-height: none; object-fit: cover; }
+.ms-detail-media > svg { width: 100%; height: 100%; display: block; }
+.ms-tile__media, .ms-tile__ph { aspect-ratio: 1 / 1; overflow: hidden; }
+.ms-tile__media > img, .ms-tile__ph > img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ms-tile__media > svg { width: 100%; height: 100%; display: block; }
+.ms-tile--clickable { cursor: pointer; }
+.ms-tile--clickable:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.ms-tile { position: relative; }
+.ms-tile__clear { position: absolute; top: 10px; right: 10px; z-index: 2; min-height: 30px; padding: 0 8px; font-size: 12px; color: var(--ink-2); gap: 3px; background: var(--surface); border: 1.5px solid var(--line-soft); box-shadow: 1.5px 2px 0 var(--shadow); }
+.ms-tile__clear:hover { color: var(--danger); background: var(--danger-soft); border-color: var(--danger); }
+.ms-tile__note { min-height: calc(13px * 1.55 * 2); }

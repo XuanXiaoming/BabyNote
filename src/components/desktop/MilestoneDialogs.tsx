@@ -3,9 +3,10 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Dialog } from '../Dialog';
 import { Art, Icon, Mascot } from '../Icon';
-import { MS_AGES, TODAY, normalizeTitle, type MilestoneItem, type ToastKind } from '@/lib/data';
+import { MS_AGES, TODAY, normalizeTitle, nowTime, type MilestoneItem, type ToastKind } from '@/lib/data';
 import { processAndUploadPhoto } from '@/lib/upload-client';
-import { errMsg } from '@/lib/client-api';
+import { apiPatch, errMsg } from '@/lib/client-api';
+import { usePhotoCrop } from '@/lib/usePhotoCrop';
 import { downloadCardPng } from '@/lib/share-png';
 
 /* ============================================================
@@ -189,6 +190,9 @@ export function MsRecordDialog({
     }
   };
 
+  /* 选择照片后先 1:1 裁剪，再进入原有压缩上传流程 */
+  const photoCrop = usePhotoCrop({ toast, onCropped: (file) => handleFile(file) });
+
   if (!item) return null;
 
   const onSaveClick = async () => {
@@ -299,7 +303,7 @@ export function MsRecordDialog({
             className="sr-only"
             aria-label="选择里程碑照片"
             onChange={(e) => {
-              handleFile(e.target.files && e.target.files[0]);
+              photoCrop.open(e.target.files && e.target.files[0]);
               e.target.value = '';
             }}
           />
@@ -353,6 +357,7 @@ export function MsRecordDialog({
         </span>
         <span>保存后自动写入时间线并标记为“已记录”；同一里程碑不能再次添加。</span>
       </div>
+      {photoCrop.dialog}
     </Dialog>
   );
 }
@@ -646,7 +651,7 @@ export function MsManageDialog({
 }
 
 /* ============================================================
-   里程碑详情（纯详情；点「分享」跳转到分享卡片窗口 ShareCardDialog）
+   里程碑详情（可切换到编辑模式：照片 / 日期 / 时间 / 备注；点「分享」跳转到分享卡片窗口）
    ============================================================ */
 
 export function MsDetailDialog({
@@ -655,42 +660,167 @@ export function MsDetailDialog({
   babyName,
   onClose,
   onShare,
+  onSaved,
+  toast,
 }: {
   open: boolean;
   item: MilestoneItem | null;
   babyName: string;
   onClose: () => void;
   onShare: (item: MilestoneItem) => void;
+  onSaved?: () => Promise<void> | void;
+  toast?: (msg: string, kind?: ToastKind) => void;
 }) {
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [date, setDate] = useState(TODAY);
+  const [time, setTime] = useState('12:00');
+  const [note, setNote] = useState('');
+  const [photoUrl, setPhotoUrl] = useState<string | null>(null);
+  const [photoId, setPhotoId] = useState<string | null>(null);
+  const [art, setArt] = useState<string | null>(null);
+  const [formErr, setFormErr] = useState('');
+  const [uploading, setUploading] = useState(false);
+  const msFileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (open && item) {
+      setEditing(false);
+      setSaving(false);
+      setFormErr('');
+      setUploading(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, item?.id]);
+
+  const msCrop = usePhotoCrop({
+    toast,
+    onCropped: async (file) => {
+      setUploading(true);
+      try {
+        const res = await processAndUploadPhoto(file);
+        setPhotoUrl(res.url);
+        setPhotoId(res.id);
+        setArt(null);
+        setFormErr('');
+      } finally {
+        setUploading(false);
+      }
+    },
+  });
+
+  const startEdit = () => {
+    if (!item) return;
+    setDate(item.date || TODAY);
+    setTime(item.time || nowTime());
+    setNote(item.note || '');
+    setPhotoUrl(item.photo || null);
+    setPhotoId(item.photoId || null);
+    setArt(item.photo ? null : item.media || null);
+    setFormErr('');
+    setUploading(false);
+    setEditing(true);
+  };
+
+  const cancelEdit = () => {
+    if (saving || uploading) return;
+    setEditing(false);
+    setFormErr('');
+  };
+
+  const saveEdit = async () => {
+    if (!item || saving) return;
+    if (uploading) {
+      setFormErr('照片还在上传中，请稍候');
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      setFormErr('请选择日期');
+      return;
+    }
+    if (date > TODAY) {
+      setFormErr('日期不能晚于今天');
+      return;
+    }
+    if (!/^\d{2}:\d{2}$/.test(time)) {
+      setFormErr('请选择时间');
+      return;
+    }
+    setSaving(true);
+    setFormErr('');
+    try {
+      await apiPatch('/api/milestones/' + item.id, {
+        date,
+        time,
+        note: note.trim(),
+        photoMediaId: photoId,
+        art,
+      });
+      await onSaved?.();
+      setSaving(false);
+      setEditing(false);
+      toast?.('里程碑已更新', 'ok');
+    } catch (e) {
+      setSaving(false);
+      const msg = errMsg(e);
+      setFormErr(msg);
+      toast?.(msg, 'err');
+    }
+  };
+
   if (!item) return null;
 
-  const hasMedia = !!(item.photo || item.media);
+  const shownPhoto = editing ? photoUrl : item.photo;
+  const shownArt = editing ? (photoUrl ? null : art) : item.photo ? null : item.media;
+  const hasShownMedia = !!(shownPhoto || shownArt);
 
   return (
     <Dialog
       id="msDialog"
       open={open}
-      onClose={onClose}
-      title="里程碑详情"
+      onClose={editing ? cancelEdit : onClose}
+      title={editing ? '编辑里程碑' : '里程碑详情'}
       titleId="msDlgTitle"
       bodyId="msDlgBody"
       footerId="msDlgFoot"
       footer={
-        <>
-          <button type="button" className="btn btn--ghost" onClick={onClose}>
-            关闭
-          </button>
-          <button type="button" className="btn btn--primary" id="msShareBtn" onClick={() => onShare(item)}>
-            <Icon name="share" size="18px" />
-            分享
-          </button>
-        </>
+        editing ? (
+          <>
+            <button type="button" className="btn btn--ghost" disabled={saving || uploading} onClick={cancelEdit}>
+              取消
+            </button>
+            <button type="button" className="btn btn--primary" id="msDlgSave" disabled={saving || uploading} onClick={() => void saveEdit()}>
+              {saving ? (
+                <span className="spin" style={{ display: 'inline-flex' }}>
+                  <Icon name="refresh" size="18px" />
+                </span>
+              ) : (
+                <Icon name="check" size="18px" />
+              )}
+              {saving ? '保存中…' : '保存修改'}
+            </button>
+          </>
+        ) : (
+          <>
+            <button type="button" className="btn btn--ghost" onClick={onClose}>
+              关闭
+            </button>
+            <button type="button" className="btn btn--ghost" id="msDlgEditBtn" onClick={startEdit}>
+              <Icon name="pencil" size="17px" />
+              编辑
+            </button>
+            <button type="button" className="btn btn--primary" id="msShareBtn" onClick={() => onShare(item)}>
+              <Icon name="share" size="18px" />
+              分享
+            </button>
+          </>
+        )
       }
     >
       <div style={{ display: 'grid', gap: 10 }}>
-        {hasMedia ? (
-          <div className="art-thumb">
-            {item.photo ? <img className="photo-thumb" src={item.photo} alt={item.title + ' 的照片'} /> : <Art kind={item.media as string} />}
+        {hasShownMedia ? (
+          <div className="art-thumb ms-detail-media">
+            {shownPhoto ? <img className="photo-thumb" src={shownPhoto} alt={item.title + ' 的照片'} /> : <Art kind={shownArt as string} />}
           </div>
         ) : (
           <div className="card" style={{ display: 'grid', justifyItems: 'center', gap: 4, padding: 18, textAlign: 'center' }}>
@@ -698,29 +828,101 @@ export function MsDetailDialog({
             <b className="hand" style={{ fontSize: 18 }}>
               还没有照片
             </b>
-            <span className="card-sub">点「分享」后卡片会留白并提示“去拍一张”。</span>
+            <span className="card-sub">{editing ? '可点下方“添加照片”从电脑选择图片。' : '点「分享」后卡片会留白并提示“去拍一张”。'}</span>
           </div>
         )}
-        <div className="od-cluster" style={{ '--od-gap': '6px' } as CSSProperties}>
-          <span className="badge badge--y">{item.age}</span>
-          <span className="badge badge--muted">{item.group}</span>
-          <span className="badge badge--m">
-            <Icon name="check" size="12px" />
-            已记录
-          </span>
-        </div>
-        <h4 className="hand" style={{ fontSize: 22, fontWeight: 700, lineHeight: 1.3 }}>
-          {item.title}
-        </h4>
-        <span className="badge badge--muted num" style={{ width: 'max-content' }}>
-          {item.date}
-          {item.time ? ' ' + item.time : ''} · {babyName}
-        </span>
-        <div className="card card--flat">
-          <p style={{ fontSize: 14.5, lineHeight: 1.7, overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{item.note || '暂无备注'}</p>
-        </div>
-        <p className="card-sub">同一个里程碑每个宝宝只记录一次；仅支持添加照片。点右上角或底部的「分享」查看分享卡片并保存 PNG。</p>
+        {editing ? (
+          <>
+            <div className="od-cluster" style={{ '--od-gap': '8px' } as CSSProperties}>
+              <button type="button" className="btn btn--blue btn--sm" id="msDlgPhotoPick" disabled={uploading || saving} onClick={() => msFileRef.current?.click()}>
+                <Icon name="upload" size="16px" />
+                {uploading ? '上传中…' : hasShownMedia ? '更换照片' : '添加照片'}
+              </button>
+              {hasShownMedia ? (
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--sm"
+                  id="msDlgPhotoClear"
+                  disabled={uploading || saving}
+                  onClick={() => {
+                    setPhotoUrl(null);
+                    setPhotoId(null);
+                    setArt(null);
+                  }}
+                >
+                  移除照片
+                </button>
+              ) : null}
+              <input
+                ref={msFileRef}
+                type="file"
+                accept="image/*"
+                className="sr-only"
+                aria-label="选择里程碑照片"
+                onChange={(e) => {
+                  msCrop.open(e.target.files && e.target.files[0]);
+                  e.target.value = '';
+                }}
+              />
+            </div>
+            <div className="rec-cols">
+              <div className="field">
+                <label htmlFor="msDlgDate">
+                  日期 <span aria-hidden="true">*</span>
+                </label>
+                <input className="input" type="date" id="msDlgDate" max={TODAY} value={date} onChange={(e) => setDate(e.target.value)} />
+              </div>
+              <div className="field">
+                <label htmlFor="msDlgTime">
+                  时间 <span aria-hidden="true">*</span>
+                </label>
+                <input className="input" type="time" id="msDlgTime" value={time} onChange={(e) => setTime(e.target.value)} />
+              </div>
+            </div>
+            <div className="field">
+              <label htmlFor="msDlgNote">备注</label>
+              <textarea
+                className="textarea"
+                id="msDlgNote"
+                maxLength={300}
+                placeholder="写下当时发生了什么、宝宝是什么反应"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+              />
+            </div>
+            {formErr ? (
+              <span className="error-text">
+                <Icon name="alert" size="14px" />
+                <span>{formErr}</span>
+              </span>
+            ) : null}
+            <p className="card-sub">保存后同步更新里程碑与时间线里的记录；照片会先按 1:1 裁剪，日期不能晚于今天。</p>
+          </>
+        ) : (
+          <>
+            <div className="od-cluster" style={{ '--od-gap': '6px' } as CSSProperties}>
+              <span className="badge badge--y">{item.age}</span>
+              <span className="badge badge--muted">{item.group}</span>
+              <span className="badge badge--m">
+                <Icon name="check" size="12px" />
+                已记录
+              </span>
+            </div>
+            <h4 className="hand" style={{ fontSize: 22, fontWeight: 700, lineHeight: 1.3 }}>
+              {item.title}
+            </h4>
+            <span className="badge badge--muted num" style={{ width: 'max-content' }}>
+              {item.date}
+              {item.time ? ' ' + item.time : ''} · {babyName}
+            </span>
+            <div className="card card--flat">
+              <p style={{ fontSize: 14.5, lineHeight: 1.7, overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{item.note || '暂无备注'}</p>
+            </div>
+            <p className="card-sub">同一个里程碑每个宝宝只记录一次；点下方或右上角「分享」查看分享卡片并保存 PNG。</p>
+          </>
+        )}
       </div>
+      {msCrop.dialog}
     </Dialog>
   );
 }

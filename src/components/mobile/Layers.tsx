@@ -7,6 +7,7 @@ import { api, apiDelete, apiPost, downloadBlob, errMsg, fileNameFromDisposition 
 import { processAndUploadPhoto } from '@/lib/upload-client';
 import { isWeChatBrowser, releaseCardPng, renderCardPng, toneCssVars, triggerBlobDownload, type RenderedCardPng } from '@/lib/share-png';
 import { useFitText } from '@/lib/useFitText';
+import { usePhotoCrop } from '@/lib/usePhotoCrop';
 import {
   EMPTY_AUDIT_FILTERS,
   MS_AGES,
@@ -851,20 +852,22 @@ export function ShareLayer({
                 <span className="share-card__sticker" aria-hidden="true" style={{ background: `var(${tone.bg})`, color: `var(${tone.ink})` }}>
                   <Icon name={meta.icon} size="18px" />
                 </span>
-                <div className="share-card__photo">
-                  {showPhoto ? (
-                    card.photo ? (
-                      <img className="photo-thumb" src={card.photo} alt="分享卡片照片" />
+                <div className="share-card__media">
+                  <div className="share-card__photo">
+                    {showPhoto ? (
+                      card.photo ? (
+                        <img className="photo-thumb" src={card.photo} alt="分享卡片照片" />
+                      ) : (
+                        <Art kind={card.art as string} />
+                      )
                     ) : (
-                      <Art kind={card.art as string} />
-                    )
-                  ) : (
-                    <div className="share-card__blank">
-                      <Mascot kind="rabbit" size={64} />
-                      <b>去拍一张</b>
-                      <span>还没有照片，留白等你来补</span>
-                    </div>
-                  )}
+                      <div className="share-card__blank">
+                        <Mascot kind="rabbit" size={64} />
+                        <b>去拍一张</b>
+                        <span>还没有照片，留白等你来补</span>
+                      </div>
+                    )}
+                  </div>
                 </div>
                 <div className="share-card__text">
                   <span className="share-card__kicker">
@@ -1065,6 +1068,9 @@ export function RecordDetailLayer({
       toast(errMsg(e), 'err');
     }
   };
+
+  /* 编辑换照片：先 1:1 裁剪，再走原有压缩上传 */
+  const editPhotoCrop = usePhotoCrop({ toast, onCropped: (file) => pickPhoto(file) });
 
   const saveEdit = async () => {
     if (saving) return;
@@ -1280,7 +1286,7 @@ export function RecordDetailLayer({
                       className="sr-only"
                       aria-label="选择新照片（可从相册选择或拍照）"
                       onChange={(e) => {
-                        pickPhoto(e.target.files && e.target.files[0]);
+                        editPhotoCrop.open(e.target.files && e.target.files[0]);
                         e.target.value = '';
                       }}
                     />
@@ -1428,6 +1434,7 @@ export function RecordDetailLayer({
           </>
         )}
       </div>
+      {editPhotoCrop.dialog}
     </div>
   );
 }

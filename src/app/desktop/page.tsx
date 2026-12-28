@@ -97,6 +97,7 @@ const STAT_WIDGET_DEFAULT = STAT_WIDGETS.map((w) => w.id);
 
 type ConfirmState =
   | { kind: 'delete-record'; id: string }
+  | { kind: 'clear-ms'; id: string }
   | { kind: 'delete-vaccine'; id: string }
   | { kind: 'restore'; name: string }
   | { kind: 'delete-backup'; name: string }
@@ -494,6 +495,19 @@ export default function DesktopPage() {
       toast(errMsg(e), 'err');
     }
     void rec;
+  };
+
+  /* 清除里程碑记录：保留固定项目卡片，清空照片 / 时间 / 备注并删除时间线记录 */
+  const clearMilestoneRecord = async (id: string) => {
+    try {
+      await apiDelete('/api/milestones/' + id + '/record');
+      setConfirm(null);
+      if (msDetailId === id) setMsDetailId(null);
+      await refresh();
+      toast('已清除记录：照片、时间和备注已移除，可重新记录', 'info');
+    } catch (e) {
+      toast(errMsg(e), 'err');
+    }
   };
 
   const toggleVaccine = async (v: VaccineItem) => {
@@ -1490,16 +1504,43 @@ export default function DesktopPage() {
             if (m.recorded) {
               const mediaHtml = msMediaHtml(m);
               return (
-                <button key={m.id} type="button" className="card ms-tile" onClick={() => openMsDialog(m.id)}>
+                <div
+                  key={m.id}
+                  className="card ms-tile ms-tile--recorded ms-tile--clickable"
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => openMsDialog(m.id)}
+                  onKeyDown={(e) => {
+                    if (e.target !== e.currentTarget) return;
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      openMsDialog(m.id);
+                    }
+                  }}
+                >
                   {mediaHtml ? (
-                    <span className="art-thumb" style={{ display: 'block' }}>
+                    <span className="art-thumb ms-tile__media" style={{ display: 'block' }}>
                       {mediaHtml}
                     </span>
                   ) : (
-                    <span className="art-thumb" style={{ display: 'grid', placeItems: 'center', background: 'var(--surface-2)', border: '2px dashed var(--line-soft)', aspectRatio: '4/3', borderRadius: 12 }}>
+                    <span className="art-thumb ms-tile__ph" style={{ display: 'grid', placeItems: 'center', background: 'var(--surface-2)', border: '2px dashed var(--line-soft)', borderRadius: 12 }}>
                       <Mascot kind="rabbit" size={74} />
                     </span>
                   )}
+                  <button
+                    type="button"
+                    className="btn btn--ghost btn--sm ms-tile__clear"
+                    id={'msClearBtn-' + m.id}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setConfirm({ kind: 'clear-ms', id: m.id });
+                    }}
+                    title="清除记录（保留里程碑卡片，清空照片、时间和备注）"
+                    aria-label={'清除「' + m.title + '」的记录'}
+                  >
+                    <Icon name="trash" size="13px" />
+                    清除记录
+                  </button>
                   <span className="ms-tile__body">
                     <span className="od-cluster" style={{ '--od-gap': '6px' } as CSSProperties}>
                       <span className="badge badge--y">{m.age}</span>
@@ -1512,7 +1553,7 @@ export default function DesktopPage() {
                     <span className="ms-tile__title">{m.title}</span>
                     <span className="ms-tile__note od-clamp-2">{m.note || '暂无备注'}</span>
                   </span>
-                </button>
+                </div>
               );
             }
             return (
@@ -2314,6 +2355,35 @@ export default function DesktopPage() {
         </button>
       </>
     );
+  } else if (confirm?.kind === 'clear-ms') {
+    const cm = catalog.find((x) => x.id === confirm.id);
+    confirmTitle = '清除里程碑记录？';
+    confirmBody = (
+      <>
+        <div className="card card--flat">
+          <b>{cm?.title || '里程碑'}</b>
+          <p className="card-sub" style={{ marginTop: 4 }}>
+            {cm?.date || ''} {cm?.time || ''} · 已记录
+          </p>
+        </div>
+        <div className="inline-note">
+          <span>
+            <Icon name="alert" size="16px" />
+          </span>
+          <span>固定项目卡片会保留，并恢复为“未记录”；已填写的照片、日期 / 时间与备注会被清空，时间线里的对应记录也会删除，照片文件一并清理。之后可以重新记录这个里程碑。</span>
+        </div>
+      </>
+    );
+    confirmFoot = (
+      <>
+        <button type="button" className="btn btn--ghost" onClick={() => setConfirm(null)}>
+          取消
+        </button>
+        <button type="button" className="btn btn--danger" id="confirmClearMsBtn" onClick={() => void clearMilestoneRecord(confirm.id)}>
+          确认清除
+        </button>
+      </>
+    );
   } else if (confirm?.kind === 'restore' && confirmBackup) {
     confirmTitle = '从这个备份恢复？';
     confirmBody = (
@@ -2652,7 +2722,17 @@ export default function DesktopPage() {
         <VaccineDialog key={vacDlg.key} open item={vacDlg.item} onClose={() => setVacDlg(null)} onSubmit={submitVaccine} />
       ) : null}
 
-      <MsDetailDialog open={!!msDetailItem} item={msDetailItem} babyName={baby.name} onClose={() => setMsDetailId(null)} onShare={openShareForMilestone} />
+      <MsDetailDialog
+        open={!!msDetailItem}
+        item={msDetailItem}
+        babyName={baby.name}
+        onClose={() => setMsDetailId(null)}
+        onShare={openShareForMilestone}
+        onSaved={async () => {
+          await refresh();
+        }}
+        toast={toast}
+      />
 
       <RecordDetailDialog
         open={!!detailRec}

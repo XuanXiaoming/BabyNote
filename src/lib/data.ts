@@ -6,7 +6,11 @@ export type Tone = 'b' | 'm' | 'y' | 'c';
 export type RecType = 'feed' | 'sleep' | 'diaper' | 'growth' | 'tooth' | 'milestone' | 'note';
 export type ToastKind = 'ok' | 'err' | 'info';
 
-export const TODAY = '2026-12-19';
+/* 本地今天的 YYYY-MM-DD（随设备日期动态计算；硬编码日期会让日期选择器的 max / 默认值过期） */
+export const TODAY = (() => {
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+})();
 
 export const TYPE_KEYS: RecType[] = ['feed', 'sleep', 'diaper', 'growth', 'tooth', 'milestone', 'note'];
 

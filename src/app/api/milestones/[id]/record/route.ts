@@ -1,4 +1,4 @@
-import { auditCtxFromRequest, get, run, stampStr, timeStr, todayStr, tx, uid, writeAudit } from '@/lib/server/db';
+import { all, auditCtxFromRequest, get, removeMediaIfOrphan, run, stampStr, timeStr, todayStr, tx, uid, writeAudit } from '@/lib/server/db';
 import { fail, json, readJson, str } from '@/lib/server/http';
 
 export const dynamic = 'force-dynamic';
@@ -52,6 +52,29 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       );
     });
     writeAudit(auditCtxFromRequest(req), '新增', '里程碑记录', item.title + (photoMediaId || art ? ' · 含照片' : '') + ' · ' + date, '手动');
+    return json({ ok: true });
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** 清除里程碑记录：保留固定项目卡片本身，把用户记录的照片、时间与备注全部清掉，恢复为“未记录”可重新记录 */
+export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    const { id } = await params;
+    const item = get<{ id: string; title: string; recorded: number; photo_media_id: string | null }>('SELECT id, title, recorded, photo_media_id FROM milestones WHERE id = ?', [id]);
+    if (!item) throw new Error('里程碑项目不存在');
+    if (!item.recorded) throw new Error('这个里程碑还没有记录');
+    const recs = all<{ id: string; photo_media_id: string | null }>("SELECT id, photo_media_id FROM records WHERE ref_id = ? AND type = 'milestone'", [id]);
+    tx(() => {
+      run("DELETE FROM records WHERE ref_id = ? AND type = 'milestone'", [id]);
+      run("UPDATE milestones SET recorded = 0, date = '', time = '', note = '', art = NULL, photo_media_id = NULL WHERE id = ?", [id]);
+    });
+    const mediaIds = new Set<string>();
+    if (item.photo_media_id) mediaIds.add(item.photo_media_id);
+    recs.forEach((r) => r.photo_media_id && mediaIds.add(r.photo_media_id));
+    mediaIds.forEach((m) => removeMediaIfOrphan(m));
+    writeAudit(auditCtxFromRequest(req), '清除', '里程碑记录', item.title + ' · 已清除图片、时间与备注（保留里程碑卡片）', '手动');
     return json({ ok: true });
   } catch (e) {
     return fail(e);
