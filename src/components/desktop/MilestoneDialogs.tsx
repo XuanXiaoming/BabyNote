@@ -661,6 +661,7 @@ export function MsDetailDialog({
   onClose,
   onShare,
   onSaved,
+  onClear,
   toast,
 }: {
   open: boolean;
@@ -669,6 +670,7 @@ export function MsDetailDialog({
   onClose: () => void;
   onShare: (item: MilestoneItem) => void;
   onSaved?: () => Promise<void> | void;
+  onClear?: (item: MilestoneItem) => void;
   toast?: (msg: string, kind?: ToastKind) => void;
 }) {
   const [editing, setEditing] = useState(false);
@@ -897,6 +899,13 @@ export function MsDetailDialog({
               </span>
             ) : null}
             <p className="card-sub">保存后同步更新里程碑与时间线里的记录；照片会先按 1:1 裁剪，日期不能晚于今天。</p>
+            <div className="od-cluster" style={{ '--od-gap': '8px', alignItems: 'center' } as CSSProperties}>
+              <button type="button" className="btn btn--danger btn--sm" id="msDlgClear" disabled={saving || uploading} onClick={() => onClear?.(item)}>
+                <Icon name="trash" size="15px" />
+                清除记录
+              </button>
+              <span className="card-sub">保留这个里程碑卡片，清空照片、日期时间与备注，时间线对应记录一并删除。</span>
+            </div>
           </>
         ) : (
           <>

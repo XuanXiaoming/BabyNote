@@ -900,19 +900,6 @@ export default function MobilePage() {
                 </span>
               </span>
             )}
-            <button
-              type="button"
-              className="btn btn--ghost btn--sm ms-card__clear"
-              id={'msClearBtn-' + m.id}
-              onClick={(e) => {
-                e.stopPropagation();
-                setMsClearId(m.id);
-              }}
-              aria-label={'清除「' + m.title + '」的记录'}
-            >
-              <Icon name="trash" size="13px" />
-              清除记录
-            </button>
             <span className="ms-card__body">
               <span className="ms-card__title">{m.title}</span>
               {m.note ? <span className="ms-card__note od-clamp-2">{m.note}</span> : null}
@@ -2008,6 +1995,19 @@ export default function MobilePage() {
                             <Icon name="info" size="16px" />
                           </span>
                           <span>保存后会同步更新里程碑与时间线里的记录；日期不能晚于今天，照片可点上方按钮从相册选择或拍照。</span>
+                        </div>
+                        <div className="od-cluster" style={{ '--od-gap': '8px', alignItems: 'center' } as CSSProperties}>
+                          <button
+                            type="button"
+                            className="btn btn--danger btn--sm"
+                            id="msEditClear"
+                            disabled={msSaving || !!msEdit.uploadText}
+                            onClick={() => setMsClearId(currentMs.id)}
+                          >
+                            <Icon name="trash" size="15px" />
+                            清除记录
+                          </button>
+                          <span className="card-sub">保留卡片，清空照片、日期时间与备注，时间线对应记录一并删除。</span>
                         </div>
                       </>
                     ) : (

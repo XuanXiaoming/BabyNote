@@ -1527,20 +1527,6 @@ export default function DesktopPage() {
                       <Mascot kind="rabbit" size={74} />
                     </span>
                   )}
-                  <button
-                    type="button"
-                    className="btn btn--ghost btn--sm ms-tile__clear"
-                    id={'msClearBtn-' + m.id}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setConfirm({ kind: 'clear-ms', id: m.id });
-                    }}
-                    title="清除记录（保留里程碑卡片，清空照片、时间和备注）"
-                    aria-label={'清除「' + m.title + '」的记录'}
-                  >
-                    <Icon name="trash" size="13px" />
-                    清除记录
-                  </button>
                   <span className="ms-tile__body">
                     <span className="od-cluster" style={{ '--od-gap': '6px' } as CSSProperties}>
                       <span className="badge badge--y">{m.age}</span>
@@ -2731,6 +2717,7 @@ export default function DesktopPage() {
         onSaved={async () => {
           await refresh();
         }}
+        onClear={(m) => setConfirm({ kind: 'clear-ms', id: m.id })}
         toast={toast}
       />
 
