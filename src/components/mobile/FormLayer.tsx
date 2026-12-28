@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Art, Icon } from '../Icon';
 import { ToothPanel } from '../ToothPanel';
-import { processAndUploadPhoto, uploadMedia, compressImage } from '@/lib/upload-client';
+import { uploadCroppedPhotoPair, uploadMedia, compressImage } from '@/lib/upload-client';
 import { errMsg } from '@/lib/client-api';
 import { usePhotoCrop } from '@/lib/usePhotoCrop';
 import { TODAY, formatSleepDetail, normalizeSleepRange, nowDateTimeLocal, nowTime, toothErupted, type MilestoneItem, type RecType, type ToastKind } from '@/lib/data';
@@ -16,7 +16,10 @@ export interface MobileSaveRec {
   detail: string;
   /** 用示例照片时的插画类型（如 photo / balloon），与 photoMediaId 二选一 */
   art: string | null;
+  /** 1:1 裁剪图（卡片 / 分享用） */
   photoMediaId: string | null;
+  /** 上传时未裁剪的完整原图（详情查看用） */
+  photoOriginalMediaId?: string | null;
   height?: number;
   weight?: number;
   date?: string;
@@ -126,12 +129,14 @@ export function FormLayer({ request, baby, onClose, onSaved, onToothDone, onToot
   /* 普通记录照片 */
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
   const [photoId, setPhotoId] = useState<string | null>(null);
+  const [photoOriginalId, setPhotoOriginalId] = useState<string | null>(null);
   const [sampleArt, setSampleArt] = useState<string | null>(null);
   const [mfUpload, setMfUpload] = useState<UploadView | null>(null);
 
   /* 里程碑照片 */
   const [mlPhotoUrl, setMlPhotoUrl] = useState<string | null>(null);
   const [mlPhotoId, setMlPhotoId] = useState<string | null>(null);
+  const [mlPhotoOriginalId, setMlPhotoOriginalId] = useState<string | null>(null);
   const [mlArt, setMlArt] = useState<string | null>(null);
   const [mlUpload, setMlUpload] = useState<UploadView | null>(null);
 
@@ -179,28 +184,31 @@ export function FormLayer({ request, baby, onClose, onSaved, onToothDone, onToot
   const showMl = feedType === '母乳' || feedType === '配方奶';
   const durInfo = sleepInfo(start, end);
 
-  /* ---------- 照片：压缩 + 真实上传 ---------- */
-  const uploadPhoto = async (file: File | undefined | null, kind: 'record' | 'milestone') => {
-    if (!file) return;
-    if (!/^image\//.test(file.type || '')) {
+  /* ---------- 照片：1:1 裁剪图 + 压缩原图一起上传 ---------- */
+  const uploadPhoto = async (cropped: File | undefined | null, original?: File | null, kind: 'record' | 'milestone' = 'record') => {
+    if (!cropped) return;
+    const src = original || cropped;
+    if (!/^image\//.test(src.type || '')) {
       toast('只支持 JPG / PNG / WebP 等图片文件', 'err');
       return;
     }
     const setU = kind === 'record' ? setMfUpload : setMlUpload;
-    setU({ name: file.name || '照片.jpg', stage: 'compress', pct: 0, srcMB: file.size / 1048576, outMB: 0 });
+    setU({ name: src.name || '照片.jpg', stage: 'compress', pct: 0, srcMB: src.size / 1048576, outMB: 0 });
     try {
-      const res = await processAndUploadPhoto(file, (st) => {
+      const res = await uploadCroppedPhotoPair(src, cropped, (st) => {
         if (!alive.current) return;
         setU({ name: st.name, stage: st.stage === 'compress' ? 'compress' : st.stage === 'upload' ? 'upload' : 'done', pct: st.pct, srcMB: st.srcMB, outMB: st.outMB });
       });
       if (!alive.current) return;
       if (kind === 'record') {
-        setPhotoUrl(res.url);
-        setPhotoId(res.id);
+        setPhotoUrl(res.photo.url);
+        setPhotoId(res.photo.id);
+        setPhotoOriginalId(res.original.id);
         setSampleArt(null);
       } else {
-        setMlPhotoUrl(res.url);
-        setMlPhotoId(res.id);
+        setMlPhotoUrl(res.photo.url);
+        setMlPhotoId(res.photo.id);
+        setMlPhotoOriginalId(res.original.id);
         setMlArt(null);
       }
       toast('照片已上传', 'ok');
@@ -210,9 +218,9 @@ export function FormLayer({ request, baby, onClose, onSaved, onToothDone, onToot
     }
   };
 
-  /* 照片统一先 1:1 裁剪再进入原有压缩上传流程 */
+  /* 照片统一先 1:1 裁剪，再同时上传裁剪图 + 原图 */
   const cropKindRef = useRef<'record' | 'milestone'>('record');
-  const photoCrop = usePhotoCrop({ toast, onCropped: (file) => uploadPhoto(file, cropKindRef.current) });
+  const photoCrop = usePhotoCrop({ toast, onCropped: (cropped, original) => uploadPhoto(cropped, original, cropKindRef.current) });
 
   /* ---------- 读数与校验 ---------- */
   const readForm = (): MobileSaveRec | null => {
@@ -220,6 +228,7 @@ export function FormLayer({ request, baby, onClose, onSaved, onToothDone, onToot
       ...obj,
       art: photoId ? null : sampleArt,
       photoMediaId: photoId || null,
+      photoOriginalMediaId: photoId ? photoOriginalId || null : null,
     });
     const uploading = mfUpload && mfUpload.stage !== 'done';
     if (type !== 'tooth' && type !== 'milestone' && uploading) {
@@ -301,6 +310,7 @@ export function FormLayer({ request, baby, onClose, onSaved, onToothDone, onToot
         detail: note.trim() || item.age + ' · ' + item.group + ' · 已达成',
         art: mlPhotoId ? null : mlArt,
         photoMediaId: mlPhotoId || null,
+        photoOriginalMediaId: mlPhotoId ? mlPhotoOriginalId || null : null,
         date,
         itemId: item.id,
       };
@@ -433,6 +443,7 @@ export function FormLayer({ request, baby, onClose, onSaved, onToothDone, onToot
               setMfUpload(null);
               setPhotoUrl(null);
               setPhotoId(null);
+              setPhotoOriginalId(null);
               setSampleArt('photo');
               toast('已放入示例照片', 'info');
             }}
@@ -448,6 +459,7 @@ export function FormLayer({ request, baby, onClose, onSaved, onToothDone, onToot
                 setMfUpload(null);
                 setPhotoUrl(null);
                 setPhotoId(null);
+                setPhotoOriginalId(null);
                 setSampleArt(null);
                 if (mfFileRef.current) mfFileRef.current.value = '';
               }}
@@ -739,6 +751,7 @@ export function FormLayer({ request, baby, onClose, onSaved, onToothDone, onToot
                     setMlUpload(null);
                     setMlPhotoUrl(null);
                     setMlPhotoId(null);
+                    setMlPhotoOriginalId(null);
                     setMlArt('balloon');
                     toast('已放入示例照片', 'info');
                   }}
@@ -754,6 +767,7 @@ export function FormLayer({ request, baby, onClose, onSaved, onToothDone, onToot
                       setMlUpload(null);
                       setMlPhotoUrl(null);
                       setMlPhotoId(null);
+                      setMlPhotoOriginalId(null);
                       setMlArt(null);
                       if (mlFileRef.current) mlFileRef.current.value = '';
                     }}

@@ -39,6 +39,7 @@ export function mapBaby(row: BabyRow, today = todayStr()): ApiBaby {
 
 export interface ApiMilestone extends MilestoneItem {
   photoId: string | null;
+  photoOriginalId: string | null;
 }
 
 export function mapMilestone(r: Record<string, unknown>): ApiMilestone {
@@ -55,11 +56,14 @@ export function mapMilestone(r: Record<string, unknown>): ApiMilestone {
     media: (r.art as string) || null,
     photo: mediaUrl(r.photo_media_id as string | null),
     photoId: (r.photo_media_id as string) || null,
+    photoOriginal: mediaUrl(r.photo_original_media_id as string | null),
+    photoOriginalId: (r.photo_original_media_id as string) || null,
   };
 }
 
 export interface ApiRec extends Rec {
   photoId?: string | null;
+  photoOriginalId?: string | null;
   height?: number | null;
   weight?: number | null;
 }
@@ -75,6 +79,8 @@ export function mapRecord(r: Record<string, unknown>): ApiRec {
     media: (r.art as string) || null,
     photo: mediaUrl(r.photo_media_id as string | null),
     photoId: (r.photo_media_id as string) || null,
+    photoOriginal: mediaUrl(r.photo_original_media_id as string | null),
+    photoOriginalId: (r.photo_original_media_id as string) || null,
     itemId: (r.ref_id as string) || null,
     source: String(r.source || '手动'),
     height: r.height == null ? null : Number(r.height),

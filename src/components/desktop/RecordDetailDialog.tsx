@@ -60,13 +60,13 @@ export function RecordDetailDialog({ open, rec, babyName, onClose, onEdit, onDel
 function RecordDetailBody({ rec, babyName }: { rec: Rec; babyName: string }) {
   const meta = typeMeta(rec.type);
   const date = rec.date || TODAY;
-  const hasMedia = !!(rec.photo || rec.media);
+  const hasMedia = !!(rec.photo || rec.photoOriginal || rec.media);
   return (
     <>
       {hasMedia ? (
         <div className="art-thumb detail-media">
-          {rec.photo ? (
-            <img className="photo-thumb" src={rec.photo} alt={rec.title + ' 的照片'} />
+          {rec.photoOriginal || rec.photo ? (
+            <img className="photo-thumb" src={(rec.photoOriginal || rec.photo) as string} alt={rec.title + ' 的照片'} />
           ) : (
             <Art kind={rec.media as string} />
           )}

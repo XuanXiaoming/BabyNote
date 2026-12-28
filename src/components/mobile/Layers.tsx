@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { Art, Icon, Mascot } from '../Icon';
 import { UploadFileCard, type UploadView } from './FormLayer';
 import { api, apiDelete, apiPost, downloadBlob, errMsg, fileNameFromDisposition } from '@/lib/client-api';
-import { processAndUploadPhoto } from '@/lib/upload-client';
+import { uploadCroppedPhotoPair } from '@/lib/upload-client';
 import { isWeChatBrowser, releaseCardPng, renderCardPng, toneCssVars, triggerBlobDownload, type RenderedCardPng } from '@/lib/share-png';
 import { useFitText } from '@/lib/useFitText';
 import { usePhotoCrop } from '@/lib/usePhotoCrop';
@@ -772,14 +772,13 @@ export function ShareLayer({
   onClose: () => void;
   toast: (msg: string, kind?: ToastKind) => void;
 }) {
-  const [ratio, setRatio] = useState<'3:4' | '1:1'>('3:4');
   const [saving, setSaving] = useState(false);
   /* 微信内置浏览器不支持文件下载：改为弹出生成好的 PNG，让用户长按保存到相册 */
   const [manual, setManual] = useState<RenderedCardPng | null>(null);
   const manualRef = useRef<RenderedCardPng | null>(null);
   const cardRef = useRef<HTMLDivElement>(null);
-  /* 标题单行显示：放不下时自动缩小字号（3:4 最大 21px，1:1 最大 18px，最小 10px） */
-  const [titleRef, titleSize] = useFitText<HTMLSpanElement>(card.title || '', ratio === '1:1' ? 18 : 21, 10, [ratio, card.title, babyName]);
+  /* 标题单行显示：放不下时自动缩小字号（最大 21px，最小 10px） */
+  const [titleRef, titleSize] = useFitText<HTMLSpanElement>(card.title || '', 21, 10, [card.title, babyName]);
 
   useEffect(() => {
     return () => releaseCardPng(manualRef.current, 0);
@@ -801,8 +800,8 @@ export function ShareLayer({
     setSaving(true);
     try {
       const plainTitle = (card.title || '分享卡片').replace(/[\\/:*?"<>|\s]+/g, '-').slice(0, 24);
-      const fileName = `分享卡片-${plainTitle}-${ratio === '3:4' ? '3x4' : '1x1'}.png`;
-      const res = await renderCardPng({ babyName, title: card.title, note: card.note, date: card.date, photo: card.photo, art: card.art, type: card.type, ratio }, fileName);
+      const fileName = `分享卡片-${plainTitle}.png`;
+      const res = await renderCardPng({ babyName, title: card.title, note: card.note, date: card.date, photo: card.photo, art: card.art, type: card.type }, fileName);
       if (isWeChatBrowser()) {
         releaseCardPng(manualRef.current, 0);
         manualRef.current = res;
@@ -828,18 +827,10 @@ export function ShareLayer({
             <Icon name="chevron-left" size="22px" />
           </button>
           <h3 id="shareTitle">分享卡片</h3>
-          <span className="badge badge--y">{ratio === '3:4' ? '3:4 竖版' : '1:1 方版'}</span>
+          <span className="od-spacer" style={{ width: 44, height: 44 }} aria-hidden="true" />
         </div>
         <div className="form-scroll">
           <div className="form-body">
-            <div className="chip-row" role="group" aria-label="卡片比例">
-              <button type="button" className="chip chip--touch" id="ratio34" aria-pressed={ratio === '3:4'} onClick={() => setRatio('3:4')}>
-                3:4 竖版
-              </button>
-              <button type="button" className="chip chip--touch" id="ratio11" aria-pressed={ratio === '1:1'} onClick={() => setRatio('1:1')}>
-                1:1 方版
-              </button>
-            </div>
             <div
               className="share-stage"
               id="shareStage"
@@ -847,7 +838,7 @@ export function ShareLayer({
                 if ((e.target as HTMLElement).closest('.share-card__blank')) toast('已打开摄像头（原型演示）', 'info');
               }}
             >
-              <div className="share-card" data-ratio={ratio} ref={cardRef}>
+              <div className="share-card" data-ratio="3:4" ref={cardRef}>
                 <span className="share-card__tape" aria-hidden="true" />
                 <span className="share-card__sticker" aria-hidden="true" style={{ background: `var(${tone.bg})`, color: `var(${tone.ink})` }}>
                   <Icon name={meta.icon} size="18px" />
@@ -884,13 +875,7 @@ export function ShareLayer({
                   </span>
                 </div>
               </div>
-              <div className="card-sub" style={{ textAlign: 'center' }}>
-                {showPhoto ? '照片在上，标题和文字在下；点“保存图片卡片”会生成 1080px 宽的 PNG 下载。' : '这条记录还没有照片，卡片显示“去拍一张”占位。'}
-              </div>
             </div>
-            <p className="card-sub" style={{ textAlign: 'center' }}>
-              照片在上、文字在下；卡片样式与主界面一致，带手绘边框、胶带和贴纸。
-            </p>
           </div>
         </div>
         <div className="form-foot" id="shareFoot">
@@ -948,6 +933,7 @@ export interface RecordEditPatch {
   detail: string;
   art: string | null;
   photoMediaId: string | null;
+  photoOriginalMediaId?: string | null;
   height?: number | null;
   weight?: number | null;
   sleep?: { start: string; end: string; kind: string; wakes: number } | null;
@@ -1001,7 +987,7 @@ export function RecordDetailLayer({
 }) {
   const m = typeMeta(rec.type);
   const date = rec.date || TODAY;
-  const hasMedia = !!(rec.photo || rec.media);
+  const hasMedia = !!(rec.photo || rec.photoOriginal || rec.media);
 
   const [editing, setEditing] = useState(false);
   const [editDate, setEditDate] = useState(rec.date || TODAY);
@@ -1016,6 +1002,8 @@ export function RecordDetailLayer({
   const [sleepWake, setSleepWake] = useState(0);
   const [photoUrl, setPhotoUrl] = useState<string | null>(rec.photo || null);
   const [photoId, setPhotoId] = useState<string | null>(rec.photoId || null);
+  const [photoOriginalUrl, setPhotoOriginalUrl] = useState<string | null>(rec.photoOriginal || null);
+  const [photoOriginalId, setPhotoOriginalId] = useState<string | null>(rec.photoOriginalId || null);
   const [art, setArt] = useState<string | null>(rec.photoId ? null : rec.media || null);
   const [upload, setUpload] = useState<UploadView | null>(null);
   const [saving, setSaving] = useState(false);
@@ -1042,25 +1030,30 @@ export function RecordDetailLayer({
     setSleepWake(sp.wake);
     setPhotoUrl(rec.photo || null);
     setPhotoId(rec.photoId || null);
-    setArt(rec.photoId ? null : rec.media || null);
+    setPhotoOriginalUrl(rec.photoOriginal || null);
+    setPhotoOriginalId(rec.photoOriginalId || null);
+    setArt(rec.photoId || rec.photoOriginal ? null : rec.media || null);
     setUpload(null);
     setEditing(true);
   };
 
-  const pickPhoto = async (file: File | undefined | null) => {
-    if (!file) return;
-    if (!/^image\//.test(file.type || '')) {
+  const pickPhoto = async (cropped: File | undefined | null, original?: File | null) => {
+    if (!cropped) return;
+    const src = original || cropped;
+    if (!/^image\//.test(src.type || '')) {
       toast('只支持 JPG / PNG / WebP 等图片文件', 'err');
       return;
     }
-    setUpload({ name: file.name || '照片.jpg', stage: 'compress', pct: 0, srcMB: file.size / 1048576, outMB: 0 });
+    setUpload({ name: src.name || '照片.jpg', stage: 'compress', pct: 0, srcMB: src.size / 1048576, outMB: 0 });
     try {
-      const res = await processAndUploadPhoto(file, (st) => {
+      const res = await uploadCroppedPhotoPair(src, cropped, (st) => {
         if (alive.current) setUpload({ name: st.name, stage: st.stage === 'compress' ? 'compress' : st.stage === 'upload' ? 'upload' : 'done', pct: st.pct, srcMB: st.srcMB, outMB: st.outMB });
       });
       if (!alive.current) return;
-      setPhotoUrl(res.url);
-      setPhotoId(res.id);
+      setPhotoUrl(res.photo.url);
+      setPhotoId(res.photo.id);
+      setPhotoOriginalUrl(res.original.url);
+      setPhotoOriginalId(res.original.id);
       setArt(null);
       toast('照片已上传，点“保存修改”后生效', 'info');
     } catch (e) {
@@ -1070,7 +1063,7 @@ export function RecordDetailLayer({
   };
 
   /* 编辑换照片：先 1:1 裁剪，再走原有压缩上传 */
-  const editPhotoCrop = usePhotoCrop({ toast, onCropped: (file) => pickPhoto(file) });
+  const editPhotoCrop = usePhotoCrop({ toast, onCropped: (cropped, original) => pickPhoto(cropped, original) });
 
   const saveEdit = async () => {
     if (saving) return;
@@ -1089,6 +1082,7 @@ export function RecordDetailLayer({
       detail: editDetail.trim(),
       art: photoId ? null : art,
       photoMediaId: photoId || null,
+      photoOriginalMediaId: photoId ? photoOriginalId || null : null,
     };
     if (rec.type === 'growth') {
       const h = editHeight.trim() === '' ? null : Number(editHeight);
@@ -1266,9 +1260,9 @@ export function RecordDetailLayer({
                 <div className="field">
                   <span className="field-label">照片</span>
                   <div className="media-pick">
-                    <div className={hasEditPhoto ? 'art-thumb' : 'art-thumb rec-ph'} style={{ display: 'grid', placeItems: 'center' }}>
-                      {photoUrl ? (
-                        <img className="photo-thumb" src={photoUrl} alt="已选择的照片" />
+                    <div className={hasEditPhoto ? 'art-thumb detail-original' : 'art-thumb detail-original rec-ph'} style={{ display: 'grid', placeItems: 'center' }}>
+                      {photoOriginalUrl || photoUrl ? (
+                        <img className="photo-thumb" src={(photoOriginalUrl || photoUrl) as string} alt="已选择的照片" />
                       ) : art ? (
                         <Art kind={art} />
                       ) : (
@@ -1304,6 +1298,8 @@ export function RecordDetailLayer({
                           setUpload(null);
                           setPhotoUrl(null);
                           setPhotoId(null);
+                          setPhotoOriginalUrl(null);
+                          setPhotoOriginalId(null);
                           setArt('photo');
                         }}
                       >
@@ -1318,6 +1314,8 @@ export function RecordDetailLayer({
                             setUpload(null);
                             setPhotoUrl(null);
                             setPhotoId(null);
+                            setPhotoOriginalUrl(null);
+                            setPhotoOriginalId(null);
                             setArt(null);
                             if (fileRef.current) fileRef.current.value = '';
                           }}
@@ -1370,8 +1368,12 @@ export function RecordDetailLayer({
             <div className="form-scroll">
               <div className="form-body" id="recordDetailBodyM">
                 {hasMedia ? (
-                  <div className="detail-hero art-thumb" style={{ position: 'relative' }}>
-                    {rec.photo ? <img className="photo-thumb" src={rec.photo} alt={rec.title + ' 的照片'} /> : <Art kind={rec.media as string} />}
+                  <div className="detail-original art-thumb">
+                    {rec.photoOriginal || rec.photo ? (
+                      <img className="photo-thumb" src={(rec.photoOriginal || rec.photo) as string} alt={rec.title + ' 的照片'} />
+                    ) : (
+                      <Art kind={rec.media as string} />
+                    )}
                   </div>
                 ) : (
                   <div className="card card--tape" style={{ display: 'grid', justifyItems: 'center', gap: 6, padding: 22, textAlign: 'center' }}>

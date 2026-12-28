@@ -31,6 +31,8 @@ export async function POST(req: Request) {
     const art = str(body.art).trim() || null;
     const photoMediaId = str(body.photoMediaId).trim() || null;
     if (photoMediaId && !get('SELECT id FROM media WHERE id = ?', [photoMediaId])) throw new Error('照片不存在，请重新上传');
+    const photoOriginalMediaId = str(body.photoOriginalMediaId).trim() || null;
+    if (photoOriginalMediaId && !get('SELECT id FROM media WHERE id = ?', [photoOriginalMediaId])) throw new Error('原图不存在，请重新上传');
     if (art && !/^[a-z]+$/.test(art)) throw new Error('示例图类型不合法');
     let height: number | null = null;
     let weight: number | null = null;
@@ -75,8 +77,8 @@ export async function POST(req: Request) {
     const id = uid();
     const now = stampStr();
     run(
-      'INSERT INTO records (id, baby_id, date, time, type, title, detail, art, photo_media_id, ref_id, source, height, weight, sleep_start, sleep_end, sleep_kind, sleep_wakes, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-      [id, babyId, date, time, type, title, detail, art, photoMediaId, null, source, height, weight, sleepStart, sleepEnd, sleepKind, sleepWakes, now, now],
+      'INSERT INTO records (id, baby_id, date, time, type, title, detail, art, photo_media_id, photo_original_media_id, ref_id, source, height, weight, sleep_start, sleep_end, sleep_kind, sleep_wakes, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      [id, babyId, date, time, type, title, detail, art, photoMediaId, photoOriginalMediaId, null, source, height, weight, sleepStart, sleepEnd, sleepKind, sleepWakes, now, now],
     );
     const summary = title + (detail ? ' · ' + detail.slice(0, 26) : '');
     writeAudit(auditCtxFromRequest(req), '新增', typeMeta(type).label + '记录', summary, source === 'AI' ? 'AI' : '手动');

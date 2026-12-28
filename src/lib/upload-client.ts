@@ -100,3 +100,37 @@ export async function processAndUploadPhoto(file: File, onStage?: (s: PhotoStage
   onStage?.({ stage: 'done', pct: 100, srcMB, outMB, name });
   return res;
 }
+
+/**
+ * 记录 / 里程碑照片双图上传：
+ * - originalFile：用户上传的未裁剪原图，压缩到长边 ≤ 2048 / ≤ 5MB，用于详情查看原图
+ * - croppedFile：1:1 裁剪图（1080px JPEG，已压缩），直接上传，用于卡片 / 分享卡片与导出
+ */
+export async function uploadCroppedPhotoPair(
+  originalFile: File,
+  croppedFile: File,
+  onStage?: (s: PhotoStage) => void,
+): Promise<{ photo: UploadResult; original: UploadResult }> {
+  const srcMB = originalFile.size / 1048576;
+  const name = originalFile.name || '照片.jpg';
+  const cropMB = croppedFile.size / 1048576;
+  onStage?.({ stage: 'compress', pct: 0, srcMB, outMB: cropMB, name });
+  const blob = await compressImage(originalFile, 2048, 5 * 1024 * 1024);
+  const outMB = (blob.size + croppedFile.size) / 1048576;
+  onStage?.({ stage: 'upload', pct: 0, srcMB, outMB, name });
+  let origPct = 0;
+  let cropPct = 0;
+  const emit = () => onStage?.({ stage: 'upload', pct: Math.min(99, Math.round(origPct * 0.85 + cropPct * 0.15)), srcMB, outMB, name });
+  const [original, photo] = await Promise.all([
+    uploadMedia(blob, name, (p) => {
+      origPct = p;
+      emit();
+    }),
+    uploadMedia(croppedFile, croppedFile.name || '照片.jpg', (p) => {
+      cropPct = p;
+      emit();
+    }),
+  ]);
+  onStage?.({ stage: 'done', pct: 100, srcMB, outMB, name });
+  return { photo, original };
+}

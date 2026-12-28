@@ -79,8 +79,14 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
     add(row.avatar_media_id);
     get<{ avatar_media_id: string }>('SELECT avatar_media_id FROM babies WHERE id = ?', [id]);
     for (const r of get_all<{ media_id: string }>('SELECT media_id FROM baby_docs WHERE baby_id = ?', [id])) add(r.media_id);
-    for (const r of get_all<{ photo_media_id: string | null }>('SELECT photo_media_id FROM milestones WHERE baby_id = ?', [id])) add(r.photo_media_id);
-    for (const r of get_all<{ photo_media_id: string | null }>('SELECT photo_media_id FROM records WHERE baby_id = ?', [id])) add(r.photo_media_id);
+    for (const r of get_all<{ photo_media_id: string | null; photo_original_media_id: string | null }>('SELECT photo_media_id, photo_original_media_id FROM milestones WHERE baby_id = ?', [id])) {
+      add(r.photo_media_id);
+      add(r.photo_original_media_id);
+    }
+    for (const r of get_all<{ photo_media_id: string | null; photo_original_media_id: string | null }>('SELECT photo_media_id, photo_original_media_id FROM records WHERE baby_id = ?', [id])) {
+      add(r.photo_media_id);
+      add(r.photo_original_media_id);
+    }
     tx(() => {
       run('DELETE FROM records WHERE baby_id = ?', [id]);
       run('DELETE FROM teeth_records WHERE baby_id = ?', [id]);

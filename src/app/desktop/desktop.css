@@ -209,7 +209,7 @@ dialog::backdrop { background: rgba(20, 16, 10, .48); }
 .dlg-foot { display: flex; justify-content: flex-end; gap: 10px; padding: 12px 18px; border-top: 2px solid var(--line); background: var(--surface); flex-wrap: wrap; }
 .dlg-close { width: 40px; height: 40px; min-height: 40px; }
 .detail-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: start; }
-.share-card { width: 100%; max-width: 280px; aspect-ratio: 3 / 4; background-color: var(--surface); background-image: var(--paper-noise); background-size: 160px 160px; border: 2.5px solid var(--line); border-radius: 18px 22px 20px 24px / 22px 18px 24px 20px; box-shadow: 5px 6px 0 var(--shadow); padding: 12px; display: flex; flex-direction: column; gap: 8px; position: relative; overflow: hidden; justify-self: center; }
+.share-card { width: 100%; max-width: 400px; aspect-ratio: 3 / 4; background-color: var(--surface); background-image: var(--paper-noise); background-size: 160px 160px; border: 2.5px solid var(--line); border-radius: 18px 22px 20px 24px / 22px 18px 24px 20px; box-shadow: 5px 6px 0 var(--shadow); padding: 12px; display: flex; flex-direction: column; gap: 8px; position: relative; overflow: hidden; justify-self: center; }
 .share-card[data-ratio="1:1"] { aspect-ratio: 1 / 1; max-width: 300px; }
 .share-card__media { flex: 1 1 0; min-height: 0; min-width: 0; display: grid; place-items: center; container-type: size; }
 .share-card__photo { flex: none; width: 100%; aspect-ratio: 1 / 1; min-height: 0; border: 2px solid var(--line); border-radius: 12px 14px 13px 15px; overflow: hidden; background: var(--art-bg); position: relative; }
@@ -341,7 +341,7 @@ a.btn { text-decoration: none; }
 .share-dlg { display: grid; gap: 12px; justify-items: center; }
 .share-dlg .seg { justify-content: center; }
 .share-dlg .share-stage { display: grid; gap: 8px; justify-items: center; width: 100%; }
-#shareCardDialog .share-card { max-width: 270px; }
+#shareCardDialog .share-card { max-width: 400px; }
 
 /* ---------- 照片统一 1:1 方形 + 里程碑卡片观感优化 + 清除记录 ---------- */
 .tl-row__media .art-thumb { width: 76px; aspect-ratio: 1 / 1; overflow: hidden; }
@@ -367,3 +367,8 @@ a.btn { text-decoration: none; }
 .ms-detail-media { position: relative; display: block; width: 100%; margin-inline: 0; aspect-ratio: auto; overflow: hidden; }
 .ms-detail-media .photo-thumb { display: block; width: 100%; height: auto; max-height: none; object-fit: contain; }
 .ms-detail-media > svg { display: block; width: 100%; height: auto; }
+
+/* 桌面端记录详情原图：覆盖 1:1 方框，按原比例完整显示 */
+.detail-media { width: 100%; max-width: 100%; margin-inline: 0; aspect-ratio: auto; overflow: hidden; position: relative; }
+.detail-media .photo-thumb { display: block; width: 100%; height: auto; max-height: none; object-fit: contain; }
+.detail-media > svg { display: block; width: 100%; height: auto; }

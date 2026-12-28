@@ -797,3 +797,9 @@ dialog[open]::backdrop { animation: backdropIn 200ms var(--ease-out) both; }
 .ms-detail-hero { position: relative; display: block; width: 100%; overflow: hidden; background: var(--art-bg); }
 .ms-detail-hero .photo-thumb { display: block; width: 100%; height: auto; max-height: none; object-fit: contain; }
 .ms-detail-hero > svg { display: block; width: 100%; height: auto; }
+
+/* ---------- 记录详情原图：按原始比例完整显示（不回退成 1:1 裁切）；编辑表单内也按原比例预览 ---------- */
+.detail-original { position: relative; display: block; width: 100%; max-width: min(100%, 460px); margin-inline: auto; overflow: hidden; background: var(--art-bg); }
+.detail-original .photo-thumb, .detail-original > img { display: block; width: 100%; height: auto; max-height: none; object-fit: contain; }
+.detail-original > svg { display: block; width: 100%; height: auto; }
+.media-pick .art-thumb.detail-original { width: 100%; aspect-ratio: auto; max-width: min(100%, 460px); }

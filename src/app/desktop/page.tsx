@@ -358,6 +358,7 @@ export default function DesktopPage() {
           detail: data.detail,
           art: data.art,
           photoMediaId: data.photoMediaId,
+          photoOriginalMediaId: data.photoOriginalMediaId ?? null,
           height: data.extra?.height,
           weight: data.extra?.weight,
           sleep: data.sleep,
@@ -373,6 +374,7 @@ export default function DesktopPage() {
           detail: data.detail,
           art: data.art,
           photoMediaId: data.photoMediaId,
+          photoOriginalMediaId: data.photoOriginalMediaId ?? null,
           extra: data.extra,
           sleep: data.sleep,
         });
@@ -440,11 +442,11 @@ export default function DesktopPage() {
     }
     setMsDetailId(id);
   }
-  const saveMsRecord = async (itemId: string, date: string, note: string, art: string | null, photoMediaId: string | null) => {
+  const saveMsRecord = async (itemId: string, date: string, note: string, art: string | null, photoMediaId: string | null, photoOriginalMediaId: string | null) => {
     const item = catalog.find((x) => x.id === itemId);
     if (!item) return;
     try {
-      await apiPost('/api/milestones/' + itemId + '/record', { date, note, art, photoMediaId });
+      await apiPost('/api/milestones/' + itemId + '/record', { date, note, art, photoMediaId, photoOriginalMediaId });
       setMsRec(null);
       await refresh();
       toast('「' + item.title + '」已记录，不会重复添加', 'ok');

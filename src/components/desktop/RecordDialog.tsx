@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { Dialog } from '../Dialog';
 import { Icon, Art } from '../Icon';
 import { ToothPanel } from '../ToothPanel';
-import { processAndUploadPhoto } from '@/lib/upload-client';
+import { uploadCroppedPhotoPair } from '@/lib/upload-client';
 import { usePhotoCrop } from '@/lib/usePhotoCrop';
 import { errMsg } from '@/lib/client-api';
 import {
@@ -39,8 +39,10 @@ export interface RecSaveData {
   detail: string;
   /** 示例插画（用示例照片时，如 photo / balloon） */
   art: string | null;
-  /** 已上传照片的媒体 id */
+  /** 已上传照片的媒体 id（1:1 裁剪图） */
   photoMediaId: string | null;
+  /** 上传时未裁剪的完整原图媒体 id（详情查看用） */
+  photoOriginalMediaId?: string | null;
   extra?: { height: number; weight: number };
   /** 睡眠记录：开始日期归为记录日期 */
   date?: string;
@@ -69,6 +71,8 @@ interface Draft {
   art: string | null;
   photoMediaId: string | null;
   photoUrl: string | null;
+  originalPhotoMediaId: string | null;
+  originalPhotoUrl: string | null;
   photoName: string;
 }
 
@@ -113,6 +117,8 @@ function recDefaultDraft(type: RecType, baby: DesktopBaby): Draft {
     art: null,
     photoMediaId: null,
     photoUrl: null,
+    originalPhotoMediaId: null,
+    originalPhotoUrl: null,
     photoName: '',
   };
 }
@@ -125,6 +131,8 @@ function recDraftFrom(rec: Rec, baby: DesktopBaby, targetType: RecType): Draft {
   if (rec.photoId && rec.photo) {
     d.photoMediaId = rec.photoId;
     d.photoUrl = rec.photo;
+    d.originalPhotoMediaId = rec.photoOriginalId || null;
+    d.originalPhotoUrl = rec.photoOriginal || null;
     d.photoName = '已上传的照片';
   } else if (rec.media) {
     d.art = rec.media;
@@ -254,15 +262,23 @@ export function RecordDialog({
   const saveLabel = isTooth ? (toothBusy ? '正在记录…' : toothSel.length ? '记录选中的 ' + toothSel.length + ' 颗' : '完成') : rec ? '保存修改' : '保存记录';
 
   /* ---------- 照片：浏览器压缩 + 真实上传 ---------- */
-  const handleFile = async (file: File | undefined | null) => {
-    if (!file) return;
-    setUpload({ name: file.name || '照片.jpg', stage: 'compress', pct: 0, srcMB: file.size / 1048576, outMB: 0 });
+  const handleFile = async (cropped: File | undefined | null, original?: File | null) => {
+    if (!cropped) return;
+    const src = original || cropped;
+    setUpload({ name: src.name || '照片.jpg', stage: 'compress', pct: 0, srcMB: src.size / 1048576, outMB: 0 });
     try {
-      const res = await processAndUploadPhoto(file, (s) => {
+      const res = await uploadCroppedPhotoPair(src, cropped, (s) => {
         if (alive.current) setUpload({ name: s.name, stage: s.stage === 'compress' ? 'compress' : s.stage === 'upload' ? 'upload' : 'done', pct: s.pct, srcMB: s.srcMB, outMB: s.outMB });
       });
       if (!alive.current) return;
-      patch({ photoMediaId: res.id, photoUrl: res.url, art: null, photoName: file.name || '照片.jpg' });
+      patch({
+        photoMediaId: res.photo.id,
+        photoUrl: res.photo.url,
+        originalPhotoMediaId: res.original.id,
+        originalPhotoUrl: res.original.url,
+        art: null,
+        photoName: src.name || '照片.jpg',
+      });
       toast('照片已上传', 'ok');
     } catch (e) {
       if (alive.current) setUpload(null);
@@ -270,8 +286,8 @@ export function RecordDialog({
     }
   };
 
-  /* 选择照片后先 1:1 裁剪，再进入原有压缩上传流程 */
-  const photoCrop = usePhotoCrop({ toast, onCropped: (file) => handleFile(file) });
+  /* 选择照片后先 1:1 裁剪，再同时上传裁剪图 + 压缩原图 */
+  const photoCrop = usePhotoCrop({ toast, onCropped: (cropped, original) => handleFile(cropped, original) });
 
   /* ---------- 校验 ---------- */
   const errHtml = (id: string) =>
@@ -294,6 +310,7 @@ export function RecordDialog({
     ...data,
     art: draft.photoMediaId ? null : draft.art,
     photoMediaId: draft.photoMediaId || null,
+    photoOriginalMediaId: draft.photoMediaId ? draft.originalPhotoMediaId || null : null,
   });
 
   const buildRecData = (): RecSaveData | null => {
@@ -550,7 +567,7 @@ export function RecordDialog({
             id="rfMediaSample"
             onClick={() => {
               setUpload(null);
-              patch({ art: 'photo', photoMediaId: null, photoUrl: null, photoName: '示例照片' });
+              patch({ art: 'photo', photoMediaId: null, photoUrl: null, originalPhotoMediaId: null, originalPhotoUrl: null, photoName: '示例照片' });
               toast('已放入示例照片', 'info');
             }}
           >
@@ -563,7 +580,7 @@ export function RecordDialog({
               id="rfMediaClear"
               onClick={() => {
                 setUpload(null);
-                patch({ art: null, photoMediaId: null, photoUrl: null, photoName: '' });
+                patch({ art: null, photoMediaId: null, photoUrl: null, originalPhotoMediaId: null, originalPhotoUrl: null, photoName: '' });
                 if (fileRef.current) fileRef.current.value = '';
               }}
             >

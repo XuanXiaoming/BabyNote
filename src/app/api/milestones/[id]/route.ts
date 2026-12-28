@@ -15,6 +15,7 @@ interface MsRow {
   note: string;
   art: string | null;
   photo_media_id: string | null;
+  photo_original_media_id: string | null;
 }
 
 /** 编辑里程碑项目：改名 / 改月龄 / 添加·更换·移除照片，已记录的里程碑记录同步更新 */
@@ -49,6 +50,12 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       if (m && !get('SELECT id FROM media WHERE id = ?', [m])) throw new Error('照片不存在，请重新上传');
       nextPhoto = m;
     }
+    let nextOrigPhoto: string | null | undefined;
+    if (body.photoOriginalMediaId !== undefined) {
+      const m = body.photoOriginalMediaId === null ? null : str(body.photoOriginalMediaId).trim() || null;
+      if (m && !get('SELECT id FROM media WHERE id = ?', [m])) throw new Error('原图不存在，请重新上传');
+      nextOrigPhoto = m;
+    }
     let nextArt: string | null | undefined;
     if (body.art !== undefined) {
       const a = body.art === null ? '' : str(body.art).trim();
@@ -56,14 +63,15 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       nextArt = a || null;
     }
     const photo = nextPhoto !== undefined ? nextPhoto : item.photo_media_id;
+    const origPhoto = nextOrigPhoto !== undefined ? nextOrigPhoto : item.photo_original_media_id || null;
     const art = nextArt !== undefined ? nextArt : item.art || null;
     const metaChanged = title !== item.title || age !== item.age;
-    const photoChanged = photo !== item.photo_media_id || art !== (item.art || null);
+    const photoChanged = photo !== item.photo_media_id || origPhoto !== (item.photo_original_media_id || null) || art !== (item.art || null);
     const timeChanged = nextDate !== (item.date || '') || (item.time || '') !== '';
     const noteChanged = nextNote !== (item.note || '');
     const now = stampStr();
     tx(() => {
-      run('UPDATE milestones SET title = ?, age = ?, date = ?, time = ?, note = ?, art = ?, photo_media_id = ? WHERE id = ?', [
+      run('UPDATE milestones SET title = ?, age = ?, date = ?, time = ?, note = ?, art = ?, photo_media_id = ?, photo_original_media_id = ? WHERE id = ?', [
         title,
         age,
         nextDate,
@@ -71,20 +79,23 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         nextNote,
         art,
         photo,
+        origPhoto,
         id,
       ]);
-      run("UPDATE records SET title = ?, date = ?, time = ?, detail = ?, art = ?, photo_media_id = ?, updated_at = ? WHERE ref_id = ? AND type = 'milestone'", [
+      run("UPDATE records SET title = ?, date = ?, time = ?, detail = ?, art = ?, photo_media_id = ?, photo_original_media_id = ?, updated_at = ? WHERE ref_id = ? AND type = 'milestone'", [
         title,
         nextDate,
         nextTime,
         nextNote,
         art,
         photo,
+        origPhoto,
         now,
         id,
       ]);
     });
-    if (photoChanged && item.photo_media_id && item.photo_media_id !== photo) removeMediaIfOrphan(item.photo_media_id);
+    if (item.photo_media_id && item.photo_media_id !== photo) removeMediaIfOrphan(item.photo_media_id);
+    if (item.photo_original_media_id && item.photo_original_media_id !== origPhoto) removeMediaIfOrphan(item.photo_original_media_id);
     if (metaChanged) writeAudit(auditCtxFromRequest(req), '修改', '里程碑项目', item.title + ' → ' + title + ' · ' + age, '手动');
     if (photoChanged) {
       const what = photo ? '更换了照片' : art ? '改用示例照片' : '移除了照片';
@@ -96,7 +107,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       if (noteChanged) parts.push('备注已更新');
       writeAudit(auditCtxFromRequest(req), '编辑', '里程碑记录', item.title + ' · ' + parts.join('、'), '手动');
     }
-    return json({ ok: true, title, age, date: nextDate, time: nextTime, note: nextNote, photoMediaId: photo, art });
+    return json({ ok: true, title, age, date: nextDate, time: nextTime, note: nextNote, photoMediaId: photo, photoOriginalMediaId: origPhoto, art });
   } catch (e) {
     return fail(e);
   }
@@ -108,14 +119,18 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
     const { id } = await params;
     const item = get<MsRow>('SELECT * FROM milestones WHERE id = ?', [id]);
     if (!item) throw new Error('里程碑项目不存在');
-    const recs = all<{ id: string; photo_media_id: string | null }>("SELECT id, photo_media_id FROM records WHERE ref_id = ? AND type = 'milestone'", [id]);
+    const recs = all<{ id: string; photo_media_id: string | null; photo_original_media_id: string | null }>("SELECT id, photo_media_id, photo_original_media_id FROM records WHERE ref_id = ? AND type = 'milestone'", [id]);
     tx(() => {
       run("DELETE FROM records WHERE ref_id = ? AND type = 'milestone'", [id]);
       run('DELETE FROM milestones WHERE id = ?', [id]);
     });
     const mediaIds = new Set<string>();
     if (item.photo_media_id) mediaIds.add(item.photo_media_id);
-    recs.forEach((r) => r.photo_media_id && mediaIds.add(r.photo_media_id));
+    if (item.photo_original_media_id) mediaIds.add(item.photo_original_media_id);
+    recs.forEach((r) => {
+      if (r.photo_media_id) mediaIds.add(r.photo_media_id);
+      if (r.photo_original_media_id) mediaIds.add(r.photo_original_media_id);
+    });
     mediaIds.forEach((m) => removeMediaIfOrphan(m));
     writeAudit(
       auditCtxFromRequest(req),

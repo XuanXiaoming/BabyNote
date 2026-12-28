@@ -31,7 +31,7 @@ const MsManageLayer = dynamic(() => import('@/components/mobile/Layers').then((m
 const RecordDetailLayer = dynamic(() => import('@/components/mobile/Layers').then((m) => m.RecordDetailLayer), { ssr: false });
 const ShareLayer = dynamic(() => import('@/components/mobile/Layers').then((m) => m.ShareLayer), { ssr: false });
 import { apiDelete, apiGet, apiPatch, apiPost, errMsg } from '@/lib/client-api';
-import { processAndUploadPhoto } from '@/lib/upload-client';
+import { uploadCroppedPhotoPair } from '@/lib/upload-client';
 import { usePhotoCrop } from '@/lib/usePhotoCrop';
 import { chartRange, computeBabyStats } from '@/lib/stats-client';
 import type { ApiSettings, ApiState } from '@/lib/api-types';
@@ -213,9 +213,11 @@ export default function MobilePage() {
     note: string;
     photoUrl: string | null;
     photoId: string | null;
+    originalPhotoUrl: string | null;
+    originalPhotoId: string | null;
     art: string | null;
     uploadText: string | null;
-  }>({ date: '', note: '', photoUrl: null, photoId: null, art: null, uploadText: null });
+  }>({ date: '', note: '', photoUrl: null, photoId: null, originalPhotoUrl: null, originalPhotoId: null, art: null, uploadText: null });
   const msPhotoFileRef = useRef<HTMLInputElement>(null);
   const [detailRecId, setDetailRecId] = useState<string | null>(null);
   const [shareReq, setShareReq] = useState<{ kind: 'milestone' | 'record'; id: string } | null>(null);
@@ -363,6 +365,7 @@ export default function MobilePage() {
           note: rec.detail,
           art: rec.art,
           photoMediaId: rec.photoMediaId,
+          photoOriginalMediaId: rec.photoOriginalMediaId || null,
         });
         closeLayer('formLayer');
         await refresh();
@@ -378,6 +381,7 @@ export default function MobilePage() {
           detail: rec.detail,
           art: rec.art,
           photoMediaId: rec.photoMediaId,
+          photoOriginalMediaId: rec.photoOriginalMediaId || null,
           height: rec.height,
           weight: rec.weight,
           sleep: rec.sleep,
@@ -461,7 +465,9 @@ export default function MobilePage() {
       note: currentMs.note || '',
       photoUrl: currentMs.photo || null,
       photoId: currentMs.photoId || null,
-      art: currentMs.photo ? null : currentMs.media || null,
+      originalPhotoUrl: currentMs.photoOriginal || null,
+      originalPhotoId: currentMs.photoOriginalId || null,
+      art: currentMs.photo || currentMs.photoOriginal ? null : currentMs.media || null,
       uploadText: null,
     });
     setMsEditing(true);
@@ -476,21 +482,30 @@ export default function MobilePage() {
     setMsEditing(false);
   };
 
-  const pickMsPhoto = async (file: File | null | undefined) => {
-    if (!file || !currentMs) return;
-    if (!/^image\//.test(file.type || '')) {
+  const pickMsPhoto = async (cropped: File | null | undefined, original?: File | null) => {
+    if (!cropped || !currentMs) return;
+    const src = original || cropped;
+    if (!/^image\//.test(src.type || '')) {
       toast('只支持 JPG / PNG / WebP 等图片文件', 'err');
       return;
     }
     setMsEdit((prev) => ({ ...prev, uploadText: '正在压缩照片…' }));
     try {
-      const up = await processAndUploadPhoto(file, (st) => {
+      const up = await uploadCroppedPhotoPair(src, cropped, (st) => {
         setMsEdit((prev) => ({
           ...prev,
           uploadText: st.stage === 'compress' ? '正在压缩照片…' : st.stage === 'upload' ? '正在上传… ' + st.pct + '%' : '正在处理…',
         }));
       });
-      setMsEdit((prev) => ({ ...prev, photoUrl: up.url, photoId: up.id, art: null, uploadText: null }));
+      setMsEdit((prev) => ({
+        ...prev,
+        photoUrl: up.photo.url,
+        photoId: up.photo.id,
+        originalPhotoUrl: up.original.url,
+        originalPhotoId: up.original.id,
+        art: null,
+        uploadText: null,
+      }));
     } catch (e) {
       setMsEdit((prev) => ({ ...prev, uploadText: null }));
       toast(errMsg(e), 'err');
@@ -498,10 +513,10 @@ export default function MobilePage() {
   };
 
   const clearMsPhoto = () => {
-    setMsEdit((prev) => ({ ...prev, photoUrl: null, photoId: null, art: null }));
+    setMsEdit((prev) => ({ ...prev, photoUrl: null, photoId: null, originalPhotoUrl: null, originalPhotoId: null, art: null }));
   };
 
-  const msPhotoCropHook = usePhotoCrop({ toast, onCropped: (file) => pickMsPhoto(file) });
+  const msPhotoCropHook = usePhotoCrop({ toast, onCropped: (cropped, original) => pickMsPhoto(cropped, original) });
 
   const saveMsEdit = async () => {
     if (!currentMs || msSaving) return;
@@ -523,6 +538,7 @@ export default function MobilePage() {
         date: msEdit.date,
         note: msEdit.note.trim(),
         photoMediaId: msEdit.photoId,
+        photoOriginalMediaId: msEdit.photoId ? msEdit.originalPhotoId || null : null,
         art: msEdit.art,
       });
       await refresh();
@@ -1240,8 +1256,8 @@ export default function MobilePage() {
   });
 
   const currentMs = currentMsId ? catalog.find((x) => x.id === currentMsId) || null : null;
-  const msShowPhoto = msEditing ? msEdit.photoUrl : currentMs?.photo || null;
-  const msShowArt = msEditing ? (msEdit.photoUrl ? null : msEdit.art) : currentMs?.photo ? null : currentMs?.media || null;
+  const msShowPhoto = msEditing ? msEdit.originalPhotoUrl || msEdit.photoUrl : currentMs?.photoOriginal || currentMs?.photo || null;
+  const msShowArt = msEditing ? (msEdit.photoUrl || msEdit.originalPhotoUrl ? null : msEdit.art) : currentMs?.photo || currentMs?.photoOriginal ? null : currentMs?.media || null;
   const msHasMedia = !!(msShowPhoto || msShowArt);
   const pendingVaccines = sortVaccines(baby.vaccines, baby.birthDate, today).pending;
 

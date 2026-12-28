@@ -33,15 +33,13 @@ export function ShareCardDialog({
   onClose: () => void;
   toast: (msg: string, kind?: ToastKind) => void;
 }) {
-  const [ratio, setRatio] = useState<'3:4' | '1:1'>('3:4');
   const [savingPng, setSavingPng] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
   /* 标题单行显示：放不下时自动缩小字号（20px → 最小 10px），保证卡片标题不换行 */
-  const [titleRef, titleSize] = useFitText<HTMLSpanElement>(card?.title || '', 20, 10, [ratio, open, card?.title, card?.date, babyName]);
+  const [titleRef, titleSize] = useFitText<HTMLSpanElement>(card?.title || '', 20, 10, [open, card?.title, card?.date, babyName]);
 
   useEffect(() => {
     if (open) {
-      setRatio('3:4');
       setSavingPng(false);
     }
   }, [open, card?.title, card?.date]);
@@ -56,9 +54,9 @@ export function ShareCardDialog({
     setSavingPng(true);
     try {
       const plainTitle = (card.title || '分享卡片').replace(/[\\/:*?"<>|\s]+/g, '-').slice(0, 24);
-      const fileName = `分享卡片-${plainTitle}-${ratio === '3:4' ? '3x4' : '1x1'}.png`;
+      const fileName = `分享卡片-${plainTitle}.png`;
       await downloadCardPng(
-        { babyName, title: card.title, note: card.note, date: card.date, time: card.time, photo: card.photo, art: card.media, type: card.type, ratio },
+        { babyName, title: card.title, note: card.note, date: card.date, time: card.time, photo: card.photo, art: card.media, type: card.type },
         fileName,
       );
       toast('已开始下载 ' + fileName + '，请在浏览器的「下载」里查看', 'ok');
@@ -76,7 +74,7 @@ export function ShareCardDialog({
       onClose={onClose}
       title="分享卡片"
       titleId="shareDlgTitle"
-      width="min(520px, calc(100% - 32px))"
+      width="min(600px, calc(100% - 32px))"
       bodyId="shareDlgBody"
       footerId="shareDlgFoot"
       footer={
@@ -98,16 +96,8 @@ export function ShareCardDialog({
       }
     >
       <div className="share-dlg">
-        <div className="seg" role="group" aria-label="卡片比例">
-          <button type="button" className="seg__btn" id="shareR34" aria-checked={ratio === '3:4'} onClick={() => setRatio('3:4')}>
-            3:4 竖版
-          </button>
-          <button type="button" className="seg__btn" id="shareR11" aria-checked={ratio === '1:1'} onClick={() => setRatio('1:1')}>
-            1:1 方版
-          </button>
-        </div>
         <div className="share-stage">
-          <div className="share-card" data-ratio={ratio} ref={cardRef}>
+          <div className="share-card" data-ratio="3:4" ref={cardRef}>
             <span className="share-card__tape" aria-hidden="true" />
             <span className="share-card__sticker" aria-hidden="true" style={{ background: `var(${tone.bg})`, color: `var(${tone.ink})` }}>
               <Icon name={meta.icon} size="18px" />
@@ -145,9 +135,6 @@ export function ShareCardDialog({
             </div>
           </div>
         </div>
-        <p className="card-sub" style={{ textAlign: 'center' }}>
-          {hasMedia ? '照片在上，标题和文字在下；点“保存图片卡片”会生成 1080px 宽的 PNG 下载。' : '这条记录还没有照片，卡片显示“去拍一张”占位。'}
-        </p>
       </div>
     </Dialog>
   );

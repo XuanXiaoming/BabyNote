@@ -73,8 +73,12 @@ export interface MilestoneItem {
   time: string;
   note: string;
   media: string | null;
+  /** 1:1 裁剪图（用于卡片 / 分享） */
   photo: string | null;
   photoId?: string | null;
+  /** 上传时未裁剪的完整原图（用于详情查看） */
+  photoOriginal?: string | null;
+  photoOriginalId?: string | null;
 }
 
 export interface SeedRecord {
@@ -125,9 +129,13 @@ export interface Rec {
   title: string;
   detail: string;
   media: string | null;
+  /** 1:1 裁剪图（用于卡片 / 分享） */
   photo?: string | null;
   /** 上传照片的媒体 id（删除记录时服务端据此清理文件） */
   photoId?: string | null;
+  /** 上传时未裁剪的完整原图（用于详情查看） */
+  photoOriginal?: string | null;
+  photoOriginalId?: string | null;
   itemId?: string | null;
   source: string;
   mediaKind?: string | null;

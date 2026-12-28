@@ -15,6 +15,7 @@ interface RecRow {
   detail: string;
   art: string | null;
   photo_media_id: string | null;
+  photo_original_media_id: string | null;
   ref_id: string | null;
   source: string;
   height: number | null;
@@ -58,11 +59,18 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       if (a && !/^[a-z]+$/.test(a)) throw new Error('示例图类型不合法');
       next.art = a || null;
     }
-    let oldMedia = row.photo_media_id;
+    const oldMedias: Array<string | null> = [];
     if (body.photoMediaId !== undefined) {
       const m = body.photoMediaId === null ? null : str(body.photoMediaId).trim() || null;
       if (m && !get('SELECT id FROM media WHERE id = ?', [m])) throw new Error('照片不存在，请重新上传');
+      if (m !== row.photo_media_id) oldMedias.push(row.photo_media_id);
       next.photo_media_id = m;
+    }
+    if (body.photoOriginalMediaId !== undefined) {
+      const m = body.photoOriginalMediaId === null ? null : str(body.photoOriginalMediaId).trim() || null;
+      if (m && !get('SELECT id FROM media WHERE id = ?', [m])) throw new Error('原图不存在，请重新上传');
+      if (m !== (row.photo_original_media_id || null)) oldMedias.push(row.photo_original_media_id);
+      next.photo_original_media_id = m;
     }
     if (body.sleep !== undefined && row.type === 'sleep') {
       if (body.sleep === null) {
@@ -103,13 +111,14 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     if (row.type === 'growth' && (body.height !== undefined || body.weight !== undefined) && next.height == null && next.weight == null) {
       throw new Error('身高体重至少填写一项');
     }
-    run('UPDATE records SET date = ?, time = ?, title = ?, detail = ?, art = ?, photo_media_id = ?, height = ?, weight = ?, sleep_start = ?, sleep_end = ?, sleep_kind = ?, sleep_wakes = ?, updated_at = ? WHERE id = ?', [
+    run('UPDATE records SET date = ?, time = ?, title = ?, detail = ?, art = ?, photo_media_id = ?, photo_original_media_id = ?, height = ?, weight = ?, sleep_start = ?, sleep_end = ?, sleep_kind = ?, sleep_wakes = ?, updated_at = ? WHERE id = ?', [
       next.date,
       next.time,
       next.title,
       next.detail,
       next.art,
       next.photo_media_id,
+      next.photo_original_media_id,
       next.height,
       next.weight,
       next.sleep_start,
@@ -121,17 +130,20 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     ]);
     /* 里程碑记录与里程碑项目保持一致：编辑时间线里的里程碑，里程碑页与详情同步更新 */
     if (row.type === 'milestone' && row.ref_id) {
-      run('UPDATE milestones SET title = ?, date = ?, time = ?, note = ?, art = ?, photo_media_id = ? WHERE id = ?', [
+      run('UPDATE milestones SET title = ?, date = ?, time = ?, note = ?, art = ?, photo_media_id = ?, photo_original_media_id = ? WHERE id = ?', [
         next.title,
         next.date,
         next.time,
         next.detail,
         next.art,
         next.photo_media_id,
+        next.photo_original_media_id,
         row.ref_id,
       ]);
     }
-    if (oldMedia && oldMedia !== next.photo_media_id) removeMediaIfOrphan(oldMedia);
+    oldMedias.forEach((m) => {
+      if (m && m !== next.photo_media_id && m !== next.photo_original_media_id) removeMediaIfOrphan(m);
+    });
     if (row.type === 'milestone' && (next.title !== row.title || next.detail !== row.detail)) {
       writeAudit(auditCtxFromRequest(req), '编辑', '里程碑记录', '改为：' + next.title + (next.detail ? ' · ' + next.detail.slice(0, 26) : ''), '手动');
     } else {
@@ -161,7 +173,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
     const isTooth = row.type === 'tooth' && !!row.ref_id;
     tx(() => {
       if (isMs && row.ref_id) {
-        run("UPDATE milestones SET recorded = 0, date = '', time = '', note = '', art = NULL, photo_media_id = NULL WHERE id = ?", [row.ref_id]);
+        run("UPDATE milestones SET recorded = 0, date = '', time = '', note = '', art = NULL, photo_media_id = NULL, photo_original_media_id = NULL WHERE id = ?", [row.ref_id]);
       }
       if (isTooth && row.ref_id) {
         run('DELETE FROM teeth_records WHERE id = ?', [row.ref_id]);
@@ -170,6 +182,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
       if (isTooth) renumberBabyTeeth(row.baby_id);
     });
     removeMediaIfOrphan(row.photo_media_id);
+    removeMediaIfOrphan(row.photo_original_media_id);
     writeAudit(
       auditCtxFromRequest(req),
       '删除',

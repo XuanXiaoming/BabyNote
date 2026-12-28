@@ -73,7 +73,8 @@ CREATE TABLE IF NOT EXISTS milestones (
   time TEXT NOT NULL DEFAULT '',
   note TEXT NOT NULL DEFAULT '',
   art TEXT,
-  photo_media_id TEXT
+  photo_media_id TEXT,
+  photo_original_media_id TEXT
 );
 CREATE TABLE IF NOT EXISTS teeth_records (
   id TEXT PRIMARY KEY,
@@ -106,6 +107,7 @@ CREATE TABLE IF NOT EXISTS records (
   detail TEXT NOT NULL DEFAULT '',
   art TEXT,
   photo_media_id TEXT,
+  photo_original_media_id TEXT,
   ref_id TEXT,
   source TEXT NOT NULL DEFAULT '手动',
   height REAL,
@@ -150,7 +152,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_records_ms_ref ON records(ref_id) WHERE ty
 
 const g = globalThis as unknown as { __bgDb?: DatabaseSync | null; __bgSchemaV?: number };
 /** 表结构版本：新增表 / 加列时 +1，已有连接（含开发模式热更新复用的连接）会重新执行 CREATE IF NOT EXISTS */
-const SCHEMA_VERSION = 5;
+const SCHEMA_VERSION = 6;
 
 /** 旧库补列：睡眠结构化字段（开始 / 结束 / 小睡或夜睡 / 起夜次数），让备注栏可以保持为空 */
 function ensureRecordColumns(db: DatabaseSync) {
@@ -161,10 +163,14 @@ function ensureRecordColumns(db: DatabaseSync) {
       ['sleep_end', 'TEXT'],
       ['sleep_kind', 'TEXT'],
       ['sleep_wakes', 'INTEGER'],
+      ['photo_original_media_id', 'TEXT'],
     ];
     for (const [name, type] of extra) {
       if (!have.has(name)) db.exec('ALTER TABLE records ADD COLUMN ' + name + ' ' + type);
     }
+    /* 里程碑表也补原图字段（旧库升级） */
+    const mHave = new Set(db.prepare('PRAGMA table_info(milestones)').all().map((r) => String((r as { name: unknown }).name)));
+    if (!mHave.has('photo_original_media_id')) db.exec('ALTER TABLE milestones ADD COLUMN photo_original_media_id TEXT');
   } catch {
     /* ignore */
   }
@@ -362,8 +368,8 @@ export function mediaPath(row: { id: string; ext: string }): string {
 export function removeMediaIfOrphan(mediaId: string | null | undefined) {
   if (!mediaId) return;
   const refs =
-    (get<{ n: number }>('SELECT COUNT(*) AS n FROM records WHERE photo_media_id = ?', [mediaId])?.n || 0) +
-    (get<{ n: number }>('SELECT COUNT(*) AS n FROM milestones WHERE photo_media_id = ?', [mediaId])?.n || 0) +
+    (get<{ n: number }>('SELECT COUNT(*) AS n FROM records WHERE photo_media_id = ? OR photo_original_media_id = ?', [mediaId, mediaId])?.n || 0) +
+    (get<{ n: number }>('SELECT COUNT(*) AS n FROM milestones WHERE photo_media_id = ? OR photo_original_media_id = ?', [mediaId, mediaId])?.n || 0) +
     (get<{ n: number }>('SELECT COUNT(*) AS n FROM babies WHERE avatar_media_id = ?', [mediaId])?.n || 0) +
     (get<{ n: number }>('SELECT COUNT(*) AS n FROM baby_docs WHERE media_id = ?', [mediaId])?.n || 0);
   if (refs > 0) return;

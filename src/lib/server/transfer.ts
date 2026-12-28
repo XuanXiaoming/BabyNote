@@ -13,10 +13,10 @@ const TABLES: { key: string; table: string; cols: string[] }[] = [
   { key: 'babies', table: 'babies', cols: ['id', 'name', 'gender', 'blood_type', 'birth_date', 'avatar_art', 'avatar_media_id', 'created_at', 'updated_at'] },
   { key: 'media', table: 'media', cols: ['id', 'mime', 'ext', 'size', 'original_name', 'created_at'] },
   { key: 'babyDocs', table: 'baby_docs', cols: ['id', 'baby_id', 'title', 'media_id', 'created_at'] },
-  { key: 'milestones', table: 'milestones', cols: ['id', 'baby_id', 'seq', 'title', 'age', 'group_name', 'recorded', 'date', 'time', 'note', 'art', 'photo_media_id'] },
+  { key: 'milestones', table: 'milestones', cols: ['id', 'baby_id', 'seq', 'title', 'age', 'group_name', 'recorded', 'date', 'time', 'note', 'art', 'photo_media_id', 'photo_original_media_id'] },
   { key: 'teethRecords', table: 'teeth_records', cols: ['id', 'baby_id', 'ord', 'idx', 'date', 'time', 'note'] },
   { key: 'vaccines', table: 'vaccines', cols: ['id', 'baby_id', 'name', 'dose', 'note', 'month', 'sort', 'done', 'done_date', 'created_at'] },
-  { key: 'records', table: 'records', cols: ['id', 'baby_id', 'date', 'time', 'type', 'title', 'detail', 'art', 'photo_media_id', 'ref_id', 'source', 'height', 'weight', 'created_at', 'updated_at'] },
+  { key: 'records', table: 'records', cols: ['id', 'baby_id', 'date', 'time', 'type', 'title', 'detail', 'art', 'photo_media_id', 'photo_original_media_id', 'ref_id', 'source', 'height', 'weight', 'created_at', 'updated_at'] },
 ];
 
 export const EXPORT_FORMAT = 'baby-growth-diary-export';
@@ -56,8 +56,14 @@ export function buildExportData(scope: string): { fileName: string; bytes: Uint8
   };
   targetBabies.forEach((b) => add(b.avatar_media_id));
   tables.babyDocs.forEach((d) => add(d.media_id));
-  tables.milestones.forEach((m) => add(m.photo_media_id));
-  tables.records.forEach((r) => add(r.photo_media_id));
+  tables.milestones.forEach((m) => {
+    add(m.photo_media_id);
+    add(m.photo_original_media_id);
+  });
+  tables.records.forEach((r) => {
+    add(r.photo_media_id);
+    add(r.photo_original_media_id);
+  });
   const allMedia = all<Record<string, unknown>>('SELECT * FROM media ORDER BY rowid ASC');
   tables.media = allMedia.filter((m) => mediaIds.has(String(m.id)));
 

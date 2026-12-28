@@ -22,7 +22,6 @@ export interface ShareCardDrawData {
   art: string | null;
   /** 记录类型：决定右上角角标的图标与配色 */
   type: RecType;
-  ratio: '3:4' | '1:1';
 }
 
 /** 记录类型 → 色板变量名（与全站 tone-* 一致） */
@@ -228,9 +227,9 @@ function drawFitted(ctx: CanvasRenderingContext2D, img: HTMLImageElement, x: num
  * 直接 Canvas 2D 绘制：圆角外为透明像素、照片与图标稳定显示、不出现 html-to-image 在 Safari/WebKit 的缺失照片 / 横线 / 灰色三角伪影。
  */
 export async function renderCardPng(data: ShareCardDrawData, fileName: string, targetWidth = 1080): Promise<RenderedCardPng> {
-  const kind: '3:4' | '1:1' = data.ratio === '1:1' ? '1:1' : '3:4';
-  const LW = kind === '1:1' ? 320 : 300;
-  const LH = kind === '1:1' ? 320 : 400;
+  /* 分享卡片统一 3:4 竖版（1080 × 1440） */
+  const LW = 300;
+  const LH = 400;
   const S = targetWidth / LW;
   const W = Math.round(targetWidth);
   const H = Math.round(LH * S);
@@ -288,14 +287,14 @@ export async function renderCardPng(data: ShareCardDrawData, fileName: string, t
   const kickerText = kickerFit.text;
   const kickerH = 16;
 
-  const maxTitle = kind === '1:1' ? 18 : 21;
+  const maxTitle = 21;
   const titleFit = fitOneLine(ctx, data.title || '分享卡片', textW, maxTitle, 10, 700, hand);
   const titleH = Math.round(titleFit.size * 1.25 * 100) / 100;
 
   const noteText = (data.note || '').trim();
   let noteLines: string[] = [];
   setFont(ctx, 400, 12.5, body);
-  if (noteText) noteLines = wrapLines(ctx, noteText, textW, kind === '1:1' ? 1 : 2);
+  if (noteText) noteLines = wrapLines(ctx, noteText, textW, 2);
   const noteLineH = 18.75;
   const noteH = noteLines.length ? noteLines.length * noteLineH : 0;
 

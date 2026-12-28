@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Dialog } from '../Dialog';
 import { Art, Icon, Mascot } from '../Icon';
 import { MS_AGES, TODAY, normalizeTitle, nowTime, type MilestoneItem, type ToastKind } from '@/lib/data';
-import { processAndUploadPhoto } from '@/lib/upload-client';
+import { uploadCroppedPhotoPair } from '@/lib/upload-client';
 import { apiPatch, errMsg } from '@/lib/client-api';
 import { usePhotoCrop } from '@/lib/usePhotoCrop';
 import { downloadCardPng } from '@/lib/share-png';
@@ -140,7 +140,7 @@ export function MsRecordDialog({
   open: boolean;
   item: MilestoneItem | null;
   onClose: () => void;
-  onSave: (itemId: string, date: string, note: string, art: string | null, photoMediaId: string | null) => void | Promise<void>;
+  onSave: (itemId: string, date: string, note: string, art: string | null, photoMediaId: string | null, photoOriginalMediaId: string | null) => void | Promise<void>;
   toast: (msg: string, kind?: ToastKind) => void;
 }) {
   const [date, setDate] = useState(TODAY);
@@ -148,6 +148,7 @@ export function MsRecordDialog({
   const [note, setNote] = useState('');
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
   const [photoId, setPhotoId] = useState<string | null>(null);
+  const [photoOriginalId, setPhotoOriginalId] = useState<string | null>(null);
   const [art, setArt] = useState<string | null>(null);
   const [upload, setUpload] = useState<MsUploadView | null>(null);
   const [busy, setBusy] = useState(false);
@@ -165,21 +166,23 @@ export function MsRecordDialog({
 
   const hasPhoto = !!(photoUrl || art);
 
-  const handleFile = async (file: File | undefined | null) => {
-    if (!file) return;
-    if (!/^image\//.test(file.type || '')) {
+  const handleFile = async (cropped: File | undefined | null, original?: File | null) => {
+    if (!cropped) return;
+    const src = original || cropped;
+    if (!/^image\//.test(src.type || '')) {
       toast('里程碑只能添加图片，请选择 JPG / PNG / WebP 等图片', 'err');
       return;
     }
     setBusy(true);
-    setUpload({ name: file.name || '照片.jpg', stage: 'compress', pct: 0, srcMB: file.size / 1048576, outMB: 0 });
+    setUpload({ name: src.name || '照片.jpg', stage: 'compress', pct: 0, srcMB: src.size / 1048576, outMB: 0 });
     try {
-      const res = await processAndUploadPhoto(file, (st) => {
+      const res = await uploadCroppedPhotoPair(src, cropped, (st) => {
         if (alive.current) setUpload({ name: st.name, stage: st.stage === 'compress' ? 'compress' : st.stage === 'upload' ? 'upload' : 'done', pct: st.pct, srcMB: st.srcMB, outMB: st.outMB });
       });
       if (!alive.current) return;
-      setPhotoUrl(res.url);
-      setPhotoId(res.id);
+      setPhotoUrl(res.photo.url);
+      setPhotoId(res.photo.id);
+      setPhotoOriginalId(res.original.id);
       setArt(null);
       toast('照片已上传', 'ok');
     } catch (e) {
@@ -190,8 +193,8 @@ export function MsRecordDialog({
     }
   };
 
-  /* 选择照片后先 1:1 裁剪，再进入原有压缩上传流程 */
-  const photoCrop = usePhotoCrop({ toast, onCropped: (file) => handleFile(file) });
+  /* 选择照片后先 1:1 裁剪，再同时上传裁剪图 + 压缩原图 */
+  const photoCrop = usePhotoCrop({ toast, onCropped: (cropped, original) => handleFile(cropped, original) });
 
   if (!item) return null;
 
@@ -209,7 +212,7 @@ export function MsRecordDialog({
     savingRef.current = true;
     setSaving(true);
     try {
-      await onSave(item.id, date, note.trim(), photoId ? null : art, photoId);
+      await onSave(item.id, date, note.trim(), photoId ? null : art, photoId, photoId ? photoOriginalId : null);
     } finally {
       savingRef.current = false;
       if (alive.current) setSaving(false);
@@ -320,6 +323,7 @@ export function MsRecordDialog({
                 setUpload(null);
                 setPhotoUrl(null);
                 setPhotoId(null);
+                setPhotoOriginalId(null);
                 setArt('balloon');
                 toast('已放入示例照片', 'info');
               }}
@@ -335,6 +339,7 @@ export function MsRecordDialog({
                   setUpload(null);
                   setPhotoUrl(null);
                   setPhotoId(null);
+                  setPhotoOriginalId(null);
                   setArt(null);
                   if (fileRef.current) fileRef.current.value = '';
                 }}
@@ -679,6 +684,8 @@ export function MsDetailDialog({
   const [note, setNote] = useState('');
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
   const [photoId, setPhotoId] = useState<string | null>(null);
+  const [originalPhotoUrl, setOriginalPhotoUrl] = useState<string | null>(null);
+  const [originalPhotoId, setOriginalPhotoId] = useState<string | null>(null);
   const [art, setArt] = useState<string | null>(null);
   const [formErr, setFormErr] = useState('');
   const [uploading, setUploading] = useState(false);
@@ -696,12 +703,14 @@ export function MsDetailDialog({
 
   const msCrop = usePhotoCrop({
     toast,
-    onCropped: async (file) => {
+    onCropped: async (cropped, original) => {
       setUploading(true);
       try {
-        const res = await processAndUploadPhoto(file);
-        setPhotoUrl(res.url);
-        setPhotoId(res.id);
+        const res = await uploadCroppedPhotoPair(original, cropped);
+        setPhotoUrl(res.photo.url);
+        setPhotoId(res.photo.id);
+        setOriginalPhotoUrl(res.original.url);
+        setOriginalPhotoId(res.original.id);
         setArt(null);
         setFormErr('');
       } finally {
@@ -716,7 +725,9 @@ export function MsDetailDialog({
     setNote(item.note || '');
     setPhotoUrl(item.photo || null);
     setPhotoId(item.photoId || null);
-    setArt(item.photo ? null : item.media || null);
+    setOriginalPhotoUrl(item.photoOriginal || null);
+    setOriginalPhotoId(item.photoOriginalId || null);
+    setArt(item.photo || item.photoOriginal ? null : item.media || null);
     setFormErr('');
     setUploading(false);
     setEditing(true);
@@ -749,6 +760,7 @@ export function MsDetailDialog({
         date,
         note: note.trim(),
         photoMediaId: photoId,
+        photoOriginalMediaId: photoId ? originalPhotoId : null,
         art,
       });
       await onSaved?.();
@@ -765,8 +777,9 @@ export function MsDetailDialog({
 
   if (!item) return null;
 
-  const shownPhoto = editing ? photoUrl : item.photo;
-  const shownArt = editing ? (photoUrl ? null : art) : item.photo ? null : item.media;
+  /* 详情 / 编辑预览显示原图（旧数据无原图时回退显示裁剪图） */
+  const shownPhoto = editing ? originalPhotoUrl || photoUrl : item.photoOriginal || item.photo;
+  const shownArt = editing ? (photoUrl || originalPhotoUrl ? null : art) : item.photo || item.photoOriginal ? null : item.media;
   const hasShownMedia = !!(shownPhoto || shownArt);
 
   return (
@@ -846,6 +859,8 @@ export function MsDetailDialog({
                   onClick={() => {
                     setPhotoUrl(null);
                     setPhotoId(null);
+                    setOriginalPhotoUrl(null);
+                    setOriginalPhotoId(null);
                     setArt(null);
                   }}
                 >
