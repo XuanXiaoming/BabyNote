@@ -407,9 +407,8 @@ export function FormLayer({ request, baby, onClose, onSaved, onToothDone, onToot
           type="file"
           id="mfFile"
           accept="image/*"
-          capture="environment"
           className="sr-only"
-          aria-label="选择照片"
+          aria-label="选择照片（可从相册选择或拍照）"
           onChange={(e) => {
             uploadPhoto(e.target.files && e.target.files[0], 'record');
             e.target.value = '';
@@ -713,9 +712,8 @@ export function FormLayer({ request, baby, onClose, onSaved, onToothDone, onToot
                 type="file"
                 id="mlFile"
                 accept="image/*"
-                capture="environment"
                 className="sr-only"
-                aria-label="选择里程碑照片"
+                aria-label="选择里程碑照片（可从相册选择或拍照）"
                 onChange={(e) => {
                   uploadPhoto(e.target.files && e.target.files[0], 'milestone');
                   e.target.value = '';

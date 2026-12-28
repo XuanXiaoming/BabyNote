@@ -1277,9 +1277,8 @@ export function RecordDetailLayer({
                       type="file"
                       id="editPhotoFile"
                       accept="image/*"
-                      capture="environment"
                       className="sr-only"
-                      aria-label="选择新照片"
+                      aria-label="选择新照片（可从相册选择或拍照）"
                       onChange={(e) => {
                         pickPhoto(e.target.files && e.target.files[0]);
                         e.target.value = '';

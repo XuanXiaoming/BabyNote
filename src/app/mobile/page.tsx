@@ -31,6 +31,7 @@ const MsManageLayer = dynamic(() => import('@/components/mobile/Layers').then((m
 const RecordDetailLayer = dynamic(() => import('@/components/mobile/Layers').then((m) => m.RecordDetailLayer), { ssr: false });
 const ShareLayer = dynamic(() => import('@/components/mobile/Layers').then((m) => m.ShareLayer), { ssr: false });
 import { apiDelete, apiGet, apiPatch, apiPost, errMsg } from '@/lib/client-api';
+import { processAndUploadPhoto } from '@/lib/upload-client';
 import { chartRange, computeBabyStats } from '@/lib/stats-client';
 import type { ApiSettings, ApiState } from '@/lib/api-types';
 import { TODAY, TYPES, TYPE_KEYS, addMonths, dateCN, sortVaccines, vaccineMonthLabel, weekdayCN, type AuditEntry, type Rec, type RecType, type ToastKind, type VaccineItem } from '@/lib/data';
@@ -202,6 +203,8 @@ export default function MobilePage() {
   const [aiOpen, setAiOpen] = useState(false);
   const [aiText, setAiText] = useState('');
   const [currentMsId, setCurrentMsId] = useState<string | null>(null);
+  const [msPhotoUpload, setMsPhotoUpload] = useState<{ text: string } | null>(null);
+  const msPhotoFileRef = useRef<HTMLInputElement>(null);
   const [detailRecId, setDetailRecId] = useState<string | null>(null);
   const [shareReq, setShareReq] = useState<{ kind: 'milestone' | 'record'; id: string } | null>(null);
   const [profileTarget, setProfileTarget] = useState<string>('new');
@@ -432,6 +435,47 @@ export default function MobilePage() {
     setCurrentMsId(id);
     openLayer('detailLayer');
   };
+  /* 里程碑详情：添加 / 更换 / 移除照片（相册或拍照均可，保存后同步时间线记录） */
+  const pickMsPhoto = async (file: File | null | undefined) => {
+    if (!file || !currentMs) return;
+    if (!/^image\//.test(file.type || '')) {
+      toast('只支持 JPG / PNG / WebP 等图片文件', 'err');
+      return;
+    }
+    const msId = currentMs.id;
+    setMsPhotoUpload({ text: '正在压缩照片…' });
+    try {
+      const up = await processAndUploadPhoto(file, (st) => {
+        if (st.stage === 'compress') setMsPhotoUpload({ text: '正在压缩照片…' });
+        else if (st.stage === 'upload') setMsPhotoUpload({ text: '正在上传… ' + st.pct + '%' });
+        else setMsPhotoUpload({ text: '正在保存…' });
+      });
+      setMsPhotoUpload({ text: '正在保存…' });
+      await apiPatch('/api/milestones/' + msId, { photoMediaId: up.id, art: null });
+      await refresh();
+      setMsPhotoUpload(null);
+      toast('里程碑照片已更新', 'ok');
+    } catch (e) {
+      setMsPhotoUpload(null);
+      toast(errMsg(e), 'err');
+    }
+  };
+
+  const clearMsPhoto = async () => {
+    if (!currentMs || msPhotoUpload) return;
+    const msId = currentMs.id;
+    setMsPhotoUpload({ text: '正在保存…' });
+    try {
+      await apiPatch('/api/milestones/' + msId, { photoMediaId: null, art: null });
+      await refresh();
+      setMsPhotoUpload(null);
+      toast('已移除里程碑照片', 'info');
+    } catch (e) {
+      setMsPhotoUpload(null);
+      toast(errMsg(e), 'err');
+    }
+  };
+
   const openShareForMs = (m: { id: string }) => {
     setShareReq({ kind: 'milestone', id: m.id });
     openLayer('shareLayer');
@@ -1717,6 +1761,40 @@ export default function MobilePage() {
                         <span className="card-sub">分享时卡片会留白并提示“去拍一张”。</span>
                       </div>
                     )}
+                    <div className="od-cluster" style={{ '--od-gap': '8px' } as CSSProperties}>
+                      <button
+                        type="button"
+                        className="btn btn--blue btn--sm"
+                        id="msPhotoPick"
+                        disabled={!!msPhotoUpload}
+                        onClick={() => msPhotoFileRef.current?.click()}
+                      >
+                        {msPhotoUpload ? (
+                          <span className="spin" style={{ display: 'inline-flex' }}>
+                            <Icon name="refresh" size="16px" />
+                          </span>
+                        ) : (
+                          <Icon name="camera" size="16px" />
+                        )}
+                        {msPhotoUpload ? msPhotoUpload.text : currentMs.photo || currentMs.media ? '更换照片' : '添加照片'}
+                      </button>
+                      {currentMs.photo || currentMs.media ? (
+                        <button type="button" className="btn btn--ghost btn--sm" id="msPhotoClear" disabled={!!msPhotoUpload} onClick={() => void clearMsPhoto()}>
+                          移除照片
+                        </button>
+                      ) : null}
+                      <input
+                        ref={msPhotoFileRef}
+                        type="file"
+                        accept="image/*"
+                        className="sr-only"
+                        aria-label="选择里程碑照片（可从相册选择或拍照）"
+                        onChange={(e) => {
+                          void pickMsPhoto(e.target.files && e.target.files[0]);
+                          e.target.value = '';
+                        }}
+                      />
+                    </div>
                     <div>
                       <div className="od-cluster" style={{ '--od-gap': '6px', marginBottom: 6 } as CSSProperties}>
                         <span className="badge badge--y">{currentMs.age}</span>
@@ -1740,7 +1818,7 @@ export default function MobilePage() {
                       <span>
                         <Icon name="info" size="16px" />
                       </span>
-                      <span>同一个里程碑每个宝宝只记录一次；点右上角“分享”会用这张照片生成图片卡片。</span>
+                      <span>同一个里程碑每个宝宝只记录一次；可点上方「更换照片」随时换图，点右上角“分享”会用这张照片生成图片卡片。</span>
                     </div>
                   </div>
                 </div>

@@ -1,4 +1,4 @@
-import { all, auditCtxFromRequest, get, removeMediaIfOrphan, run, tx, writeAudit } from '@/lib/server/db';
+import { all, auditCtxFromRequest, get, removeMediaIfOrphan, run, stampStr, tx, writeAudit } from '@/lib/server/db';
 import { fail, json, readJson, str } from '@/lib/server/http';
 import { normalizeTitle } from '@/lib/data';
 
@@ -10,10 +10,11 @@ interface MsRow {
   title: string;
   age: string;
   recorded: number;
+  art: string | null;
   photo_media_id: string | null;
 }
 
-/** 编辑里程碑项目：改名 / 改月龄，已记录的里程碑记录标题同步更新 */
+/** 编辑里程碑项目：改名 / 改月龄 / 添加·更换·移除照片，已记录的里程碑记录同步更新 */
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
@@ -26,12 +27,35 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     if (title.length > 30) throw new Error('项目名称不能超过 30 个字');
     const others = all<{ id: string; title: string }>('SELECT id, title FROM milestones WHERE baby_id = ?', [item.baby_id]);
     if (others.some((x) => x.id !== id && normalizeTitle(x.title) === normalizeTitle(title))) throw new Error('已经有同名项目了，不能重复');
+
+    let nextPhoto: string | null | undefined;
+    if (body.photoMediaId !== undefined) {
+      const m = body.photoMediaId === null ? null : str(body.photoMediaId).trim() || null;
+      if (m && !get('SELECT id FROM media WHERE id = ?', [m])) throw new Error('照片不存在，请重新上传');
+      nextPhoto = m;
+    }
+    let nextArt: string | null | undefined;
+    if (body.art !== undefined) {
+      const a = body.art === null ? '' : str(body.art).trim();
+      if (a && !/^[a-z]+$/.test(a)) throw new Error('示例图类型不合法');
+      nextArt = a || null;
+    }
+    const photo = nextPhoto !== undefined ? nextPhoto : item.photo_media_id;
+    const art = nextArt !== undefined ? nextArt : item.art || null;
+    const metaChanged = title !== item.title || age !== item.age;
+    const photoChanged = photo !== item.photo_media_id || art !== (item.art || null);
+    const now = stampStr();
     tx(() => {
-      run('UPDATE milestones SET title = ?, age = ? WHERE id = ?', [title, age, id]);
-      run("UPDATE records SET title = ?, updated_at = datetime('now','localtime') WHERE ref_id = ? AND type = 'milestone'", [title, id]);
+      run('UPDATE milestones SET title = ?, age = ?, art = ?, photo_media_id = ? WHERE id = ?', [title, age, art, photo, id]);
+      run("UPDATE records SET title = ?, art = ?, photo_media_id = ?, updated_at = ? WHERE ref_id = ? AND type = 'milestone'", [title, art, photo, now, id]);
     });
-    writeAudit(auditCtxFromRequest(req), '修改', '里程碑项目', item.title + ' → ' + title + ' · ' + age, '手动');
-    return json({ ok: true });
+    if (photoChanged && item.photo_media_id && item.photo_media_id !== photo) removeMediaIfOrphan(item.photo_media_id);
+    if (metaChanged) writeAudit(auditCtxFromRequest(req), '修改', '里程碑项目', item.title + ' → ' + title + ' · ' + age, '手动');
+    if (photoChanged) {
+      const what = photo ? '更换了照片' : art ? '改用示例照片' : '移除了照片';
+      writeAudit(auditCtxFromRequest(req), '修改', '里程碑记录', item.title + ' · ' + what, '手动');
+    }
+    return json({ ok: true, title, age, photoMediaId: photo, art });
   } catch (e) {
     return fail(e);
   }
