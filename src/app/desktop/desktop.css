@@ -365,5 +365,5 @@ a.btn { text-decoration: none; }
 
 /* 里程碑详情原图：覆盖之前的 1:1 方框，按原比例完整显示 */
 .ms-detail-media { position: relative; display: block; width: 100%; margin-inline: 0; aspect-ratio: auto; overflow: hidden; }
-.ms-detail-media .photo-thumb { display: block; width: 100%; height: auto; max-height: none; object-fit: contain; cursor: zoom-in; }
+.ms-detail-media .photo-thumb { display: block; width: 100%; height: auto; max-height: none; object-fit: contain; }
 .ms-detail-media > svg { display: block; width: 100%; height: auto; }

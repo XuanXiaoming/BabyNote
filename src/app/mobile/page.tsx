@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import './mobile.css';
 import { Art, Icon, Mascot } from '@/components/Icon';
-import { Lightbox } from '@/components/Lightbox';
 import { ToastRegion, useToasts } from '@/components/Toasts';
 import dynamic from 'next/dynamic';
 import { useTheme, type ThemePref } from '@/components/ThemeProvider';
@@ -209,7 +208,6 @@ export default function MobilePage() {
   const [msSaving, setMsSaving] = useState(false);
   const [msClearId, setMsClearId] = useState<string | null>(null);
   const [msClearing, setMsClearing] = useState(false);
-  const [msZoom, setMsZoom] = useState(false);
   const [msEdit, setMsEdit] = useState<{
     date: string;
     note: string;
@@ -278,7 +276,6 @@ export default function MobilePage() {
       setCurrentMsId(null);
       setMsEditing(false);
       setMsSaving(false);
-      setMsZoom(false);
     }
     if (id === 'recordLayer') setDetailRecId(null);
     if (id === 'shareLayer') setShareReq(null);
@@ -1895,16 +1892,7 @@ export default function MobilePage() {
                     {msHasMedia ? (
                       <div className="ms-detail-hero art-thumb">
                         {msShowPhoto ? (
-                          <>
-                            <img
-                              className="photo-thumb"
-                              src={msShowPhoto}
-                              alt={currentMs.title + ' 的照片'}
-                              title="点击查看原尺寸照片"
-                              onClick={() => setMsZoom(true)}
-                            />
-                            <span className="ms-hero-hint">点击查看原图</span>
-                          </>
+                          <img className="photo-thumb" src={msShowPhoto} alt={currentMs.title + ' 的照片'} />
                         ) : (
                           <Art kind={msShowArt as string} />
                         )}
@@ -2027,7 +2015,7 @@ export default function MobilePage() {
                           <span>
                             <Icon name="info" size="16px" />
                           </span>
-                          <span>同一个里程碑每个宝宝只记录一次；点照片可查看原尺寸大图，点右上角铅笔可编辑照片、日期和备注，点“分享”会用当前照片生成图片卡片。</span>
+                          <span>同一个里程碑每个宝宝只记录一次；点右上角铅笔可编辑照片、日期和备注，点“分享”会用当前照片生成图片卡片。</span>
                         </div>
                       </>
                     )}
@@ -2062,7 +2050,6 @@ export default function MobilePage() {
                 )}
               </div>
               {msPhotoCropHook.dialog}
-              <Lightbox src={msZoom && msShowPhoto ? msShowPhoto : null} alt={currentMs.title + ' 的照片'} onClose={() => setMsZoom(false)} />
             </div>
           ) : null}
 

@@ -795,6 +795,5 @@ dialog[open]::backdrop { animation: backdropIn 200ms var(--ease-out) both; }
 
 /* ---------- 里程碑详情：照片按原比例原尺寸显示（不裁切），点击可放大查看 ---------- */
 .ms-detail-hero { position: relative; display: block; width: 100%; overflow: hidden; background: var(--art-bg); }
-.ms-detail-hero .photo-thumb { display: block; width: 100%; height: auto; max-height: none; object-fit: contain; cursor: zoom-in; }
+.ms-detail-hero .photo-thumb { display: block; width: 100%; height: auto; max-height: none; object-fit: contain; }
 .ms-detail-hero > svg { display: block; width: 100%; height: auto; }
-.ms-hero-hint { position: absolute; right: 8px; bottom: 8px; padding: 2px 8px; border-radius: 999px; border: 1.5px solid var(--line); background: var(--surface); color: var(--ink-2); font-size: 11px; font-weight: 700; pointer-events: none; box-shadow: 1.5px 2px 0 var(--shadow); }
