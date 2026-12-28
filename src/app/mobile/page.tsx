@@ -34,7 +34,7 @@ import { apiDelete, apiGet, apiPatch, apiPost, errMsg } from '@/lib/client-api';
 import { processAndUploadPhoto } from '@/lib/upload-client';
 import { chartRange, computeBabyStats } from '@/lib/stats-client';
 import type { ApiSettings, ApiState } from '@/lib/api-types';
-import { TODAY, TYPES, TYPE_KEYS, addMonths, dateCN, sortVaccines, vaccineMonthLabel, weekdayCN, type AuditEntry, type Rec, type RecType, type ToastKind, type VaccineItem } from '@/lib/data';
+import { TODAY, TYPES, TYPE_KEYS, addMonths, dateCN, nowTime, sortVaccines, vaccineMonthLabel, weekdayCN, type AuditEntry, type Rec, type RecType, type ToastKind, type VaccineItem } from '@/lib/data';
 import { dateLabelYMD, groupByDate, selectTimelineMobile } from '@/lib/timeline';
 import { useIncrementalLimit } from '@/lib/useIncrementalLimit';
 import { useWidgetOrder } from '@/lib/useWidgetOrder';
@@ -203,7 +203,17 @@ export default function MobilePage() {
   const [aiOpen, setAiOpen] = useState(false);
   const [aiText, setAiText] = useState('');
   const [currentMsId, setCurrentMsId] = useState<string | null>(null);
-  const [msPhotoUpload, setMsPhotoUpload] = useState<{ text: string } | null>(null);
+  const [msEditing, setMsEditing] = useState(false);
+  const [msSaving, setMsSaving] = useState(false);
+  const [msEdit, setMsEdit] = useState<{
+    date: string;
+    time: string;
+    note: string;
+    photoUrl: string | null;
+    photoId: string | null;
+    art: string | null;
+    uploadText: string | null;
+  }>({ date: '', time: '', note: '', photoUrl: null, photoId: null, art: null, uploadText: null });
   const msPhotoFileRef = useRef<HTMLInputElement>(null);
   const [detailRecId, setDetailRecId] = useState<string | null>(null);
   const [shareReq, setShareReq] = useState<{ kind: 'milestone' | 'record'; id: string } | null>(null);
@@ -260,7 +270,11 @@ export default function MobilePage() {
     setStack((s) => s.filter((x) => x !== id));
     if (id === 'formLayer') setFormReq(null);
     if (id === 'aiLayer') setAiOpen(false);
-    if (id === 'detailLayer') setCurrentMsId(null);
+    if (id === 'detailLayer') {
+      setCurrentMsId(null);
+      setMsEditing(false);
+      setMsSaving(false);
+    }
     if (id === 'recordLayer') setDetailRecId(null);
     if (id === 'shareLayer') setShareReq(null);
     if (id === 'babyProfileLayer') setProfileTarget('new');
@@ -433,45 +447,92 @@ export default function MobilePage() {
     const m = catalog.find((x) => x.id === id);
     if (!m || !m.recorded) return;
     setCurrentMsId(id);
+    setMsEditing(false);
     openLayer('detailLayer');
   };
-  /* 里程碑详情：添加 / 更换 / 移除照片（相册或拍照均可，保存后同步时间线记录） */
+
+  /* 里程碑详情编辑：照片（先上传预览，保存时一起提交）、日期、时间、备注 */
+  const startMsEdit = () => {
+    if (!currentMs) return;
+    setMsEdit({
+      date: currentMs.date || today,
+      time: currentMs.time || nowTime(),
+      note: currentMs.note || '',
+      photoUrl: currentMs.photo || null,
+      photoId: currentMs.photoId || null,
+      art: currentMs.photo ? null : currentMs.media || null,
+      uploadText: null,
+    });
+    setMsEditing(true);
+  };
+
+  const cancelMsEdit = () => {
+    if (msSaving) return;
+    if (msEdit.uploadText) {
+      toast('照片还在处理中，请稍候', 'info');
+      return;
+    }
+    setMsEditing(false);
+  };
+
   const pickMsPhoto = async (file: File | null | undefined) => {
     if (!file || !currentMs) return;
     if (!/^image\//.test(file.type || '')) {
       toast('只支持 JPG / PNG / WebP 等图片文件', 'err');
       return;
     }
-    const msId = currentMs.id;
-    setMsPhotoUpload({ text: '正在压缩照片…' });
+    setMsEdit((prev) => ({ ...prev, uploadText: '正在压缩照片…' }));
     try {
       const up = await processAndUploadPhoto(file, (st) => {
-        if (st.stage === 'compress') setMsPhotoUpload({ text: '正在压缩照片…' });
-        else if (st.stage === 'upload') setMsPhotoUpload({ text: '正在上传… ' + st.pct + '%' });
-        else setMsPhotoUpload({ text: '正在保存…' });
+        setMsEdit((prev) => ({
+          ...prev,
+          uploadText: st.stage === 'compress' ? '正在压缩照片…' : st.stage === 'upload' ? '正在上传… ' + st.pct + '%' : '正在处理…',
+        }));
       });
-      setMsPhotoUpload({ text: '正在保存…' });
-      await apiPatch('/api/milestones/' + msId, { photoMediaId: up.id, art: null });
-      await refresh();
-      setMsPhotoUpload(null);
-      toast('里程碑照片已更新', 'ok');
+      setMsEdit((prev) => ({ ...prev, photoUrl: up.url, photoId: up.id, art: null, uploadText: null }));
     } catch (e) {
-      setMsPhotoUpload(null);
+      setMsEdit((prev) => ({ ...prev, uploadText: null }));
       toast(errMsg(e), 'err');
     }
   };
 
-  const clearMsPhoto = async () => {
-    if (!currentMs || msPhotoUpload) return;
-    const msId = currentMs.id;
-    setMsPhotoUpload({ text: '正在保存…' });
+  const clearMsPhoto = () => {
+    setMsEdit((prev) => ({ ...prev, photoUrl: null, photoId: null, art: null }));
+  };
+
+  const saveMsEdit = async () => {
+    if (!currentMs || msSaving) return;
+    if (msEdit.uploadText) {
+      toast('照片还在处理中，请稍候', 'info');
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(msEdit.date)) {
+      toast('请选择日期', 'err');
+      return;
+    }
+    if (msEdit.date > today) {
+      toast('日期不能晚于今天', 'err');
+      return;
+    }
+    if (!/^\d{2}:\d{2}$/.test(msEdit.time)) {
+      toast('请选择时间', 'err');
+      return;
+    }
+    setMsSaving(true);
     try {
-      await apiPatch('/api/milestones/' + msId, { photoMediaId: null, art: null });
+      await apiPatch('/api/milestones/' + currentMs.id, {
+        date: msEdit.date,
+        time: msEdit.time,
+        note: msEdit.note.trim(),
+        photoMediaId: msEdit.photoId,
+        art: msEdit.art,
+      });
       await refresh();
-      setMsPhotoUpload(null);
-      toast('已移除里程碑照片', 'info');
+      setMsSaving(false);
+      setMsEditing(false);
+      toast('里程碑已更新', 'ok');
     } catch (e) {
-      setMsPhotoUpload(null);
+      setMsSaving(false);
       toast(errMsg(e), 'err');
     }
   };
@@ -1153,6 +1214,9 @@ export default function MobilePage() {
   });
 
   const currentMs = currentMsId ? catalog.find((x) => x.id === currentMsId) || null : null;
+  const msShowPhoto = msEditing ? msEdit.photoUrl : currentMs?.photo || null;
+  const msShowArt = msEditing ? (msEdit.photoUrl ? null : msEdit.art) : currentMs?.photo ? null : currentMs?.media || null;
+  const msHasMedia = !!(msShowPhoto || msShowArt);
   const pendingVaccines = sortVaccines(baby.vaccines, baby.birthDate, today).pending;
 
   let shareCard: ShareCardData | null = null;
@@ -1340,12 +1404,6 @@ export default function MobilePage() {
                         title="按分类筛选"
                         options={[{ value: '', label: '全部分类' }, ...TYPE_KEYS.map((t) => ({ value: t, label: TYPES[t].label }))]}
                       />
-                    </div>
-                    <div className="timeline-meta">
-                      <span className="badge badge--b" id="todayCount">
-                        {tlList.length} 条
-                      </span>
-                      <span className="card-sub od-fill">{tlDate || tlType ? '查找结果' : '全部记录'} · 按日期分隔 · 点条目看详情</span>
                     </div>
                     <div className="timeline" id="todayTimeline">
                       {renderTimeline()}
@@ -1730,25 +1788,44 @@ export default function MobilePage() {
             </div>
           ) : null}
 
-          {/* 里程碑详情 */}
+          {/* 里程碑详情（可点编辑按钮修改照片 / 日期 / 时间 / 备注） */}
           {isOpen('detailLayer') && currentMs ? (
             <div className="layer layer--full" id="detailLayer" style={layerStyle('detailLayer')} onClick={backdropClick}>
               <div className="layer__panel" role="dialog" aria-modal="true" aria-labelledby="detailTitle">
                 <div className="sheet-head" style={{ paddingTop: 6 }}>
-                  <button type="button" className="icon-btn icon-btn--plain" aria-label="返回" onClick={() => closeLayer('detailLayer')}>
-                    <Icon name="chevron-left" size="22px" />
+                  <button
+                    type="button"
+                    className="icon-btn icon-btn--plain"
+                    aria-label={msEditing ? '取消编辑' : '返回'}
+                    disabled={msSaving}
+                    onClick={msEditing ? cancelMsEdit : () => closeLayer('detailLayer')}
+                  >
+                    <Icon name={msEditing ? 'close' : 'chevron-left'} size="22px" />
                   </button>
-                  <h3 id="detailTitle">里程碑详情</h3>
-                  <button type="button" className="detail-share-btn" id="detailShareBtn2" onClick={() => openShareForMs(currentMs)}>
-                    <Icon name="share" size="15px" />
-                    分享
-                  </button>
+                  <h3 id="detailTitle">{msEditing ? '编辑里程碑' : '里程碑详情'}</h3>
+                  {msEditing ? (
+                    <span className="od-spacer" style={{ width: 40, height: 40 }} aria-hidden="true" />
+                  ) : (
+                    <>
+                      <button type="button" className="icon-btn" id="msEditBtn" style={{ width: 40, height: 40, minWidth: 40, minHeight: 40 }} aria-label="编辑里程碑" title="编辑照片、时间和备注" onClick={startMsEdit}>
+                        <Icon name="pencil" size="18px" />
+                      </button>
+                      <button type="button" className="detail-share-btn" id="detailShareBtn2" onClick={() => openShareForMs(currentMs)}>
+                        <Icon name="share" size="15px" />
+                        分享
+                      </button>
+                    </>
+                  )}
                 </div>
                 <div className="form-scroll">
                   <div className="form-body" id="detailBody">
-                    {currentMs.photo || currentMs.media ? (
+                    {msHasMedia ? (
                       <div className="detail-hero art-thumb">
-                        {currentMs.photo ? <img className="photo-thumb" src={currentMs.photo} alt={currentMs.title + ' 的照片'} /> : <Art kind={currentMs.media as string} />}
+                        {msShowPhoto ? (
+                          <img className="photo-thumb" src={msShowPhoto} alt={currentMs.title + ' 的照片'} />
+                        ) : (
+                          <Art kind={msShowArt as string} />
+                        )}
                       </div>
                     ) : (
                       <div className="card card--tape" style={{ display: 'grid', justifyItems: 'center', gap: 6, padding: 22, textAlign: 'center' }}>
@@ -1761,76 +1838,146 @@ export default function MobilePage() {
                         <span className="card-sub">分享时卡片会留白并提示“去拍一张”。</span>
                       </div>
                     )}
-                    <div className="od-cluster" style={{ '--od-gap': '8px' } as CSSProperties}>
-                      <button
-                        type="button"
-                        className="btn btn--blue btn--sm"
-                        id="msPhotoPick"
-                        disabled={!!msPhotoUpload}
-                        onClick={() => msPhotoFileRef.current?.click()}
-                      >
-                        {msPhotoUpload ? (
-                          <span className="spin" style={{ display: 'inline-flex' }}>
-                            <Icon name="refresh" size="16px" />
+                    {msEditing ? (
+                      <>
+                        <div className="od-cluster" style={{ '--od-gap': '8px' } as CSSProperties}>
+                          <button
+                            type="button"
+                            className="btn btn--blue btn--sm"
+                            id="msPhotoPick"
+                            disabled={!!msEdit.uploadText || msSaving}
+                            onClick={() => msPhotoFileRef.current?.click()}
+                          >
+                            {msEdit.uploadText ? (
+                              <span className="spin" style={{ display: 'inline-flex' }}>
+                                <Icon name="refresh" size="16px" />
+                              </span>
+                            ) : (
+                              <Icon name="camera" size="16px" />
+                            )}
+                            {msEdit.uploadText || (msHasMedia ? '更换照片' : '添加照片')}
+                          </button>
+                          {msHasMedia ? (
+                            <button type="button" className="btn btn--ghost btn--sm" id="msPhotoClear" disabled={!!msEdit.uploadText || msSaving} onClick={clearMsPhoto}>
+                              移除照片
+                            </button>
+                          ) : null}
+                          <input
+                            ref={msPhotoFileRef}
+                            type="file"
+                            accept="image/*"
+                            className="sr-only"
+                            aria-label="选择里程碑照片（可从相册选择或拍照）"
+                            onChange={(e) => {
+                              void pickMsPhoto(e.target.files && e.target.files[0]);
+                              e.target.value = '';
+                            }}
+                          />
+                        </div>
+                        <div className="form-row form-row--2">
+                          <div className="field">
+                            <label htmlFor="msEditDate">
+                              日期 <span aria-hidden="true">*</span>
+                            </label>
+                            <input
+                              className="input"
+                              type="date"
+                              id="msEditDate"
+                              max={today}
+                              value={msEdit.date}
+                              onChange={(e) => setMsEdit((prev) => ({ ...prev, date: e.target.value }))}
+                            />
+                          </div>
+                          <div className="field">
+                            <label htmlFor="msEditTime">
+                              时间 <span aria-hidden="true">*</span>
+                            </label>
+                            <input
+                              className="input"
+                              type="time"
+                              id="msEditTime"
+                              value={msEdit.time}
+                              onChange={(e) => setMsEdit((prev) => ({ ...prev, time: e.target.value }))}
+                            />
+                          </div>
+                        </div>
+                        <div className="field">
+                          <label htmlFor="msEditNote">备注</label>
+                          <textarea
+                            className="input"
+                            id="msEditNote"
+                            rows={4}
+                            maxLength={300}
+                            placeholder="例如：第一次跟着节奏拍手"
+                            value={msEdit.note}
+                            onChange={(e) => setMsEdit((prev) => ({ ...prev, note: e.target.value }))}
+                          />
+                        </div>
+                        <div className="inline-note">
+                          <span>
+                            <Icon name="info" size="16px" />
                           </span>
-                        ) : (
-                          <Icon name="camera" size="16px" />
-                        )}
-                        {msPhotoUpload ? msPhotoUpload.text : currentMs.photo || currentMs.media ? '更换照片' : '添加照片'}
-                      </button>
-                      {currentMs.photo || currentMs.media ? (
-                        <button type="button" className="btn btn--ghost btn--sm" id="msPhotoClear" disabled={!!msPhotoUpload} onClick={() => void clearMsPhoto()}>
-                          移除照片
-                        </button>
-                      ) : null}
-                      <input
-                        ref={msPhotoFileRef}
-                        type="file"
-                        accept="image/*"
-                        className="sr-only"
-                        aria-label="选择里程碑照片（可从相册选择或拍照）"
-                        onChange={(e) => {
-                          void pickMsPhoto(e.target.files && e.target.files[0]);
-                          e.target.value = '';
-                        }}
-                      />
-                    </div>
-                    <div>
-                      <div className="od-cluster" style={{ '--od-gap': '6px', marginBottom: 6 } as CSSProperties}>
-                        <span className="badge badge--y">{currentMs.age}</span>
-                        <span className="badge badge--muted">{currentMs.group}</span>
-                        <span className="badge badge--m">
-                          <Icon name="check" size="12px" />
-                          已记录
-                        </span>
-                      </div>
-                      <div className="detail-title">{currentMs.title}</div>
-                      <span className="detail-date">
-                        <Icon name="clock" size="15px" />
-                        {currentMs.date}
-                        {currentMs.time ? ' ' + currentMs.time : ''} · {baby.name}
-                      </span>
-                    </div>
-                    <div className="card card--flat">
-                      <p className="detail-note">{currentMs.note || '还没有写备注。'}</p>
-                    </div>
-                    <div className="inline-note">
-                      <span>
-                        <Icon name="info" size="16px" />
-                      </span>
-                      <span>同一个里程碑每个宝宝只记录一次；可点上方「更换照片」随时换图，点右上角“分享”会用这张照片生成图片卡片。</span>
-                    </div>
+                          <span>保存后会同步更新里程碑与时间线里的记录；日期不能晚于今天，照片可点上方按钮从相册选择或拍照。</span>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div>
+                          <div className="od-cluster" style={{ '--od-gap': '6px', marginBottom: 6 } as CSSProperties}>
+                            <span className="badge badge--y">{currentMs.age}</span>
+                            <span className="badge badge--muted">{currentMs.group}</span>
+                            <span className="badge badge--m">
+                              <Icon name="check" size="12px" />
+                              已记录
+                            </span>
+                          </div>
+                          <div className="detail-title">{currentMs.title}</div>
+                          <span className="detail-date">
+                            <Icon name="clock" size="15px" />
+                            {currentMs.date}
+                            {currentMs.time ? ' ' + currentMs.time : ''} · {baby.name}
+                          </span>
+                        </div>
+                        <div className="card card--flat">
+                          <p className="detail-note">{currentMs.note || '还没有写备注。'}</p>
+                        </div>
+                        <div className="inline-note">
+                          <span>
+                            <Icon name="info" size="16px" />
+                          </span>
+                          <span>同一个里程碑每个宝宝只记录一次；点右上角铅笔可编辑照片、日期、时间和备注，点“分享”会用当前照片生成图片卡片。</span>
+                        </div>
+                      </>
+                    )}
                   </div>
                 </div>
-                <div className="form-foot" id="detailFoot">
-                  <button type="button" className="btn btn--ghost" onClick={() => closeLayer('detailLayer')}>
-                    返回列表
-                  </button>
-                  <button type="button" className="btn btn--primary" onClick={() => openShareForMs(currentMs)}>
-                    <Icon name="share" size="18px" />
-                    生成分享卡片
-                  </button>
-                </div>
+                {msEditing ? (
+                  <div className="form-foot form-foot--split" id="detailFoot">
+                    <button type="button" className="btn btn--ghost" disabled={msSaving || !!msEdit.uploadText} onClick={cancelMsEdit}>
+                      取消
+                    </button>
+                    <button type="button" className="btn btn--primary" id="msEditSave" disabled={msSaving || !!msEdit.uploadText} onClick={() => void saveMsEdit()}>
+                      {msSaving ? (
+                        <span className="spin" style={{ display: 'inline-flex' }}>
+                          <Icon name="refresh" size="18px" />
+                        </span>
+                      ) : (
+                        <Icon name="check" size="18px" />
+                      )}
+                      {msSaving ? '保存中…' : '保存修改'}
+                    </button>
+                  </div>
+                ) : (
+                  <div className="form-foot" id="detailFoot">
+                    <button type="button" className="btn btn--ghost" onClick={() => closeLayer('detailLayer')}>
+                      返回列表
+                    </button>
+                    <button type="button" className="btn btn--primary" onClick={() => openShareForMs(currentMs)}>
+                      <Icon name="share" size="18px" />
+                      生成分享卡片
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           ) : null}

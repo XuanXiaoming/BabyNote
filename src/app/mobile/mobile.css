@@ -532,7 +532,6 @@
 .date-nav__text { font-family: var(--font-num); font-size: 13px; font-weight: 700; letter-spacing: 0; }
 .date-nav__input { position: absolute; inset: -2px; width: calc(100% + 4px); height: calc(100% + 4px); opacity: 0; cursor: pointer; font-size: 16px; border: 0; padding: 0; }
 .sort-toggle { min-height: 38px; font-size: 13px; gap: 4px; white-space: nowrap; }
-.timeline-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: -2px 0 10px; }
 .tl-item--clickable { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .tl-item--clickable:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 14px; }
 .tl-item--clickable:active .tl-card { transform: translate(1px, 2px) scale(.995); }
@@ -587,8 +586,7 @@
 .m-filter .pill-select__native { width: 100%; min-height: 42px; padding: 0 25px 0 10px; font-size: 13px; }
 .m-filter .pill-select__chev { right: 8px; }
 .m-filter__clear { flex: none; width: 30px; height: 30px; min-width: 30px; min-height: 30px; margin: 0 -2px; border-radius: 50%; }
-#screen-today .timeline-meta { margin: 10px 0 4px; }
-#screen-today .timeline-meta .sort-toggle { min-height: 36px; }
+#screen-today .timeline { margin-top: 12px; }
 .timeline { gap: 14px; }
 .tl-daygroup { display: grid; gap: 10px; min-width: 0; }
 .tl-daygroup__items { display: grid; gap: 10px; }

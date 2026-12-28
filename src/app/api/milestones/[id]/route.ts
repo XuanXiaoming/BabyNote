@@ -1,4 +1,4 @@
-import { all, auditCtxFromRequest, get, removeMediaIfOrphan, run, stampStr, tx, writeAudit } from '@/lib/server/db';
+import { all, auditCtxFromRequest, get, removeMediaIfOrphan, run, stampStr, todayStr, tx, writeAudit } from '@/lib/server/db';
 import { fail, json, readJson, str } from '@/lib/server/http';
 import { normalizeTitle } from '@/lib/data';
 
@@ -10,6 +10,9 @@ interface MsRow {
   title: string;
   age: string;
   recorded: number;
+  date: string;
+  time: string;
+  note: string;
   art: string | null;
   photo_media_id: string | null;
 }
@@ -28,6 +31,22 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     const others = all<{ id: string; title: string }>('SELECT id, title FROM milestones WHERE baby_id = ?', [item.baby_id]);
     if (others.some((x) => x.id !== id && normalizeTitle(x.title) === normalizeTitle(title))) throw new Error('已经有同名项目了，不能重复');
 
+    /* 里程碑记录时间与备注（详情编辑）：日期不晚于今天，时间 HH:MM */
+    let nextDate = item.date || '';
+    if (body.date !== undefined) {
+      const d = str(body.date).trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) throw new Error('请选择日期');
+      if (d > todayStr()) throw new Error('日期不能晚于今天');
+      nextDate = d;
+    }
+    let nextTime = item.time || '';
+    if (body.time !== undefined) {
+      const t = str(body.time).trim();
+      if (!/^\d{2}:\d{2}$/.test(t)) throw new Error('请选择时间');
+      nextTime = t;
+    }
+    const nextNote = body.note !== undefined ? str(body.note).trim().slice(0, 300) : item.note || '';
+
     let nextPhoto: string | null | undefined;
     if (body.photoMediaId !== undefined) {
       const m = body.photoMediaId === null ? null : str(body.photoMediaId).trim() || null;
@@ -44,10 +63,30 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     const art = nextArt !== undefined ? nextArt : item.art || null;
     const metaChanged = title !== item.title || age !== item.age;
     const photoChanged = photo !== item.photo_media_id || art !== (item.art || null);
+    const timeChanged = nextDate !== (item.date || '') || nextTime !== (item.time || '');
+    const noteChanged = nextNote !== (item.note || '');
     const now = stampStr();
     tx(() => {
-      run('UPDATE milestones SET title = ?, age = ?, art = ?, photo_media_id = ? WHERE id = ?', [title, age, art, photo, id]);
-      run("UPDATE records SET title = ?, art = ?, photo_media_id = ?, updated_at = ? WHERE ref_id = ? AND type = 'milestone'", [title, art, photo, now, id]);
+      run('UPDATE milestones SET title = ?, age = ?, date = ?, time = ?, note = ?, art = ?, photo_media_id = ? WHERE id = ?', [
+        title,
+        age,
+        nextDate,
+        nextTime,
+        nextNote,
+        art,
+        photo,
+        id,
+      ]);
+      run("UPDATE records SET title = ?, date = ?, time = ?, detail = ?, art = ?, photo_media_id = ?, updated_at = ? WHERE ref_id = ? AND type = 'milestone'", [
+        title,
+        nextDate,
+        nextTime,
+        nextNote,
+        art,
+        photo,
+        now,
+        id,
+      ]);
     });
     if (photoChanged && item.photo_media_id && item.photo_media_id !== photo) removeMediaIfOrphan(item.photo_media_id);
     if (metaChanged) writeAudit(auditCtxFromRequest(req), '修改', '里程碑项目', item.title + ' → ' + title + ' · ' + age, '手动');
@@ -55,7 +94,13 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       const what = photo ? '更换了照片' : art ? '改用示例照片' : '移除了照片';
       writeAudit(auditCtxFromRequest(req), '修改', '里程碑记录', item.title + ' · ' + what, '手动');
     }
-    return json({ ok: true, title, age, photoMediaId: photo, art });
+    if (timeChanged || noteChanged) {
+      const parts: string[] = [];
+      if (timeChanged) parts.push('时间改为 ' + nextDate + ' ' + nextTime);
+      if (noteChanged) parts.push('备注已更新');
+      writeAudit(auditCtxFromRequest(req), '编辑', '里程碑记录', item.title + ' · ' + parts.join('、'), '手动');
+    }
+    return json({ ok: true, title, age, date: nextDate, time: nextTime, note: nextNote, photoMediaId: photo, art });
   } catch (e) {
     return fail(e);
   }
