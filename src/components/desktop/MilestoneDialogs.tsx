@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Dialog } from '../Dialog';
 import { Art, Icon, Mascot } from '../Icon';
+import { Lightbox } from '../Lightbox';
 import { MS_AGES, TODAY, normalizeTitle, nowTime, type MilestoneItem, type ToastKind } from '@/lib/data';
 import { processAndUploadPhoto } from '@/lib/upload-client';
 import { apiPatch, errMsg } from '@/lib/client-api';
@@ -676,8 +677,8 @@ export function MsDetailDialog({
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [date, setDate] = useState(TODAY);
-  const [time, setTime] = useState('12:00');
   const [note, setNote] = useState('');
+  const [zoom, setZoom] = useState(false);
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
   const [photoId, setPhotoId] = useState<string | null>(null);
   const [art, setArt] = useState<string | null>(null);
@@ -691,6 +692,7 @@ export function MsDetailDialog({
       setSaving(false);
       setFormErr('');
       setUploading(false);
+      setZoom(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, item?.id]);
@@ -714,7 +716,6 @@ export function MsDetailDialog({
   const startEdit = () => {
     if (!item) return;
     setDate(item.date || TODAY);
-    setTime(item.time || nowTime());
     setNote(item.note || '');
     setPhotoUrl(item.photo || null);
     setPhotoId(item.photoId || null);
@@ -744,16 +745,11 @@ export function MsDetailDialog({
       setFormErr('日期不能晚于今天');
       return;
     }
-    if (!/^\d{2}:\d{2}$/.test(time)) {
-      setFormErr('请选择时间');
-      return;
-    }
     setSaving(true);
     setFormErr('');
     try {
       await apiPatch('/api/milestones/' + item.id, {
         date,
-        time,
         note: note.trim(),
         photoMediaId: photoId,
         art,
@@ -822,7 +818,14 @@ export function MsDetailDialog({
       <div style={{ display: 'grid', gap: 10 }}>
         {hasShownMedia ? (
           <div className="art-thumb ms-detail-media">
-            {shownPhoto ? <img className="photo-thumb" src={shownPhoto} alt={item.title + ' 的照片'} /> : <Art kind={shownArt as string} />}
+            {shownPhoto ? (
+              <>
+                <img className="photo-thumb" src={shownPhoto} alt={item.title + ' 的照片'} title="点击查看原尺寸照片" onClick={() => setZoom(true)} />
+                <span className="ms-hero-hint">点击查看原图</span>
+              </>
+            ) : (
+              <Art kind={shownArt as string} />
+            )}
           </div>
         ) : (
           <div className="card" style={{ display: 'grid', justifyItems: 'center', gap: 4, padding: 18, textAlign: 'center' }}>
@@ -867,19 +870,11 @@ export function MsDetailDialog({
                 }}
               />
             </div>
-            <div className="rec-cols">
-              <div className="field">
-                <label htmlFor="msDlgDate">
-                  日期 <span aria-hidden="true">*</span>
-                </label>
-                <input className="input" type="date" id="msDlgDate" max={TODAY} value={date} onChange={(e) => setDate(e.target.value)} />
-              </div>
-              <div className="field">
-                <label htmlFor="msDlgTime">
-                  时间 <span aria-hidden="true">*</span>
-                </label>
-                <input className="input" type="time" id="msDlgTime" value={time} onChange={(e) => setTime(e.target.value)} />
-              </div>
+            <div className="field">
+              <label htmlFor="msDlgDate">
+                日期 <span aria-hidden="true">*</span>
+              </label>
+              <input className="input" type="date" id="msDlgDate" max={TODAY} value={date} onChange={(e) => setDate(e.target.value)} />
             </div>
             <div className="field">
               <label htmlFor="msDlgNote">备注</label>
@@ -921,17 +916,17 @@ export function MsDetailDialog({
               {item.title}
             </h4>
             <span className="badge badge--muted num" style={{ width: 'max-content' }}>
-              {item.date}
-              {item.time ? ' ' + item.time : ''} · {babyName}
+              {item.date} · {babyName}
             </span>
             <div className="card card--flat">
               <p style={{ fontSize: 14.5, lineHeight: 1.7, overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{item.note || '暂无备注'}</p>
             </div>
-            <p className="card-sub">同一个里程碑每个宝宝只记录一次；点下方或右上角「分享」查看分享卡片并保存 PNG。</p>
+            <p className="card-sub">同一个里程碑每个宝宝只记录一次；点照片可查看原尺寸大图；点下方或右上角「分享」查看分享卡片并保存 PNG。</p>
           </>
         )}
       </div>
       {msCrop.dialog}
+      <Lightbox src={zoom && shownPhoto ? shownPhoto : null} alt={item.title + ' 的照片'} onClose={() => setZoom(false)} />
     </Dialog>
   );
 }

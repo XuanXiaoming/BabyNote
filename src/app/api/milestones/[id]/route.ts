@@ -39,12 +39,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       if (d > todayStr()) throw new Error('日期不能晚于今天');
       nextDate = d;
     }
-    let nextTime = item.time || '';
-    if (body.time !== undefined) {
-      const t = str(body.time).trim();
-      if (!/^\d{2}:\d{2}$/.test(t)) throw new Error('请选择时间');
-      nextTime = t;
-    }
+    /* 里程碑记录只记日期，不再保存 / 校验小时分钟（旧记录的时间在保存时一并清空） */
+    const nextTime = '';
     const nextNote = body.note !== undefined ? str(body.note).trim().slice(0, 300) : item.note || '';
 
     let nextPhoto: string | null | undefined;
@@ -63,7 +59,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     const art = nextArt !== undefined ? nextArt : item.art || null;
     const metaChanged = title !== item.title || age !== item.age;
     const photoChanged = photo !== item.photo_media_id || art !== (item.art || null);
-    const timeChanged = nextDate !== (item.date || '') || nextTime !== (item.time || '');
+    const timeChanged = nextDate !== (item.date || '') || (item.time || '') !== '';
     const noteChanged = nextNote !== (item.note || '');
     const now = stampStr();
     tx(() => {
@@ -96,7 +92,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     }
     if (timeChanged || noteChanged) {
       const parts: string[] = [];
-      if (timeChanged) parts.push('时间改为 ' + nextDate + ' ' + nextTime);
+      if (timeChanged) parts.push('日期改为 ' + nextDate);
       if (noteChanged) parts.push('备注已更新');
       writeAudit(auditCtxFromRequest(req), '编辑', '里程碑记录', item.title + ' · ' + parts.join('、'), '手动');
     }

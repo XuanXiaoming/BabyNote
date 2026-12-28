@@ -1084,7 +1084,7 @@ export function RecordDetailLayer({
     }
     const patch: RecordEditPatch = {
       date: editDate,
-      time: editTime,
+      time: rec.type === 'milestone' ? '' : editTime,
       title: editTitle.trim(),
       detail: editDetail.trim(),
       art: photoId ? null : art,
@@ -1131,7 +1131,7 @@ export function RecordDetailLayer({
       patch.detail = editDetail.trim();
       patch.sleep = { start: range.startDT, end: range.endDT, kind, wakes: sleepWake };
     } else {
-      if (!/^\d{2}:\d{2}$/.test(editTime)) {
+      if (rec.type !== 'milestone' && !/^\d{2}:\d{2}$/.test(editTime)) {
         toast('请选择记录时间', 'err');
         return;
       }
@@ -1184,15 +1184,17 @@ export function RecordDetailLayer({
             <div className="form-scroll">
               <div className="form-body" id="recordEditBody">
                 {rec.type !== 'sleep' ? (
-                  <div className="form-row form-row--2">
+                  <div className={rec.type === 'milestone' ? 'form-row' : 'form-row form-row--2'}>
                     <div className="field">
                       <label htmlFor="editDate">日期</label>
                       <input className="input" type="date" id="editDate" max={TODAY} value={editDate} onChange={(e) => setEditDate(e.target.value)} />
                     </div>
-                    <div className="field">
-                      <label htmlFor="editTime">时间</label>
-                      <input className="input" type="time" id="editTime" value={editTime} onChange={(e) => setEditTime(e.target.value)} />
-                    </div>
+                    {rec.type !== 'milestone' ? (
+                      <div className="field">
+                        <label htmlFor="editTime">时间</label>
+                        <input className="input" type="time" id="editTime" value={editTime} onChange={(e) => setEditTime(e.target.value)} />
+                      </div>
+                    ) : null}
                   </div>
                 ) : null}
                 {rec.type === 'sleep' ? (
@@ -1394,7 +1396,7 @@ export function RecordDetailLayer({
                   <div className="detail-title">{rec.title}</div>
                   <span className="detail-date">
                     <Icon name="clock" size="15px" />
-                    {dateCN(date)} {rec.time} · {babyName}
+                    {dateCN(date)}{rec.type === 'milestone' || !rec.time ? '' : ' ' + rec.time} · {babyName}
                   </span>
                 </div>
                 <div className="card card--flat">

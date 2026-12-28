@@ -394,6 +394,12 @@ export function nowTime(): string {
   return pad(d.getHours()) + ':' + pad(d.getMinutes());
 }
 
+/** 当前本地日期时间的 datetime-local 值（可加分钟偏移，如睡眠默认结束 = 当前 + 60 分钟） */
+export function nowDateTimeLocal(offsetMinutes = 0): string {
+  const d = new Date(Date.now() + offsetMinutes * 60000);
+  return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+}
+
 export function dateLabel(d: string): string {
   return String(d || '').replace(/-/g, '.');
 }

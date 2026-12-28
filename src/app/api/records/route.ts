@@ -69,6 +69,8 @@ export async function POST(req: Request) {
         throw new Error('请填写正确的开始和结束日期时间');
       }
     }
+    /* 里程碑记录只有日期，不写小时分钟 */
+    if (type === 'milestone') time = '';
     const source = mapSource(body.source);
     const id = uid();
     const now = stampStr();

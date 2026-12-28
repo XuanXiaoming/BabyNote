@@ -29,7 +29,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (photoMediaId && !get('SELECT id FROM media WHERE id = ?', [photoMediaId])) throw new Error('照片不存在，请重新上传');
     const note = str(body.note).trim();
     const finalNote = note || item.age + ' · ' + item.group_name + ' · 已达成';
-    const tm = timeStr();
+    /* 里程碑记录只记日期，不记小时 / 分钟 */
+    const tm = '';
     const now = stampStr();
     /* 校验与写入放在同一个事务里：并发 / 连点两次时，第二次进入事务会看到 recorded = 1 或唯一索引冲突，不会重复插入 */
     tx(() => {

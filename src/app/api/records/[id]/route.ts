@@ -41,9 +41,12 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     }
     if (body.time !== undefined) {
       const t = str(body.time);
-      if (!/^\d{2}:\d{2}$/.test(t)) throw new Error('记录时间格式不正确');
-      next.time = t;
+      if (row.type !== 'milestone') {
+        if (!/^\d{2}:\d{2}$/.test(t)) throw new Error('记录时间格式不正确');
+        next.time = t;
+      }
     }
+    if (row.type === 'milestone') next.time = '';
     if (body.title !== undefined) {
       const t = str(body.title).trim();
       if (!t) throw new Error('记录标题不能为空');

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import './mobile.css';
 import { Art, Icon, Mascot } from '@/components/Icon';
+import { Lightbox } from '@/components/Lightbox';
 import { ToastRegion, useToasts } from '@/components/Toasts';
 import dynamic from 'next/dynamic';
 import { useTheme, type ThemePref } from '@/components/ThemeProvider';
@@ -208,15 +209,15 @@ export default function MobilePage() {
   const [msSaving, setMsSaving] = useState(false);
   const [msClearId, setMsClearId] = useState<string | null>(null);
   const [msClearing, setMsClearing] = useState(false);
+  const [msZoom, setMsZoom] = useState(false);
   const [msEdit, setMsEdit] = useState<{
     date: string;
-    time: string;
     note: string;
     photoUrl: string | null;
     photoId: string | null;
     art: string | null;
     uploadText: string | null;
-  }>({ date: '', time: '', note: '', photoUrl: null, photoId: null, art: null, uploadText: null });
+  }>({ date: '', note: '', photoUrl: null, photoId: null, art: null, uploadText: null });
   const msPhotoFileRef = useRef<HTMLInputElement>(null);
   const [detailRecId, setDetailRecId] = useState<string | null>(null);
   const [shareReq, setShareReq] = useState<{ kind: 'milestone' | 'record'; id: string } | null>(null);
@@ -277,6 +278,7 @@ export default function MobilePage() {
       setCurrentMsId(null);
       setMsEditing(false);
       setMsSaving(false);
+      setMsZoom(false);
     }
     if (id === 'recordLayer') setDetailRecId(null);
     if (id === 'shareLayer') setShareReq(null);
@@ -454,12 +456,11 @@ export default function MobilePage() {
     openLayer('detailLayer');
   };
 
-  /* 里程碑详情编辑：照片（先上传预览，保存时一起提交）、日期、时间、备注 */
+  /* 里程碑详情编辑：照片（先上传预览，保存时一起提交）、日期、备注（里程碑只记日期，不记时分） */
   const startMsEdit = () => {
     if (!currentMs) return;
     setMsEdit({
       date: currentMs.date || today,
-      time: currentMs.time || nowTime(),
       note: currentMs.note || '',
       photoUrl: currentMs.photo || null,
       photoId: currentMs.photoId || null,
@@ -519,15 +520,10 @@ export default function MobilePage() {
       toast('日期不能晚于今天', 'err');
       return;
     }
-    if (!/^\d{2}:\d{2}$/.test(msEdit.time)) {
-      toast('请选择时间', 'err');
-      return;
-    }
     setMsSaving(true);
     try {
       await apiPatch('/api/milestones/' + currentMs.id, {
         date: msEdit.date,
-        time: msEdit.time,
         note: msEdit.note.trim(),
         photoMediaId: msEdit.photoId,
         art: msEdit.art,
@@ -787,7 +783,7 @@ export default function MobilePage() {
             }
           }}
         >
-          <span className="tl-time">{r.time}</span>
+          <span className="tl-time">{r.type === 'milestone' ? '' : r.time}</span>
           <div className="card tl-card">
             <div className="tl-card__head">
               <span className={'tl-card__ico tone-' + m.tone}>
@@ -1847,7 +1843,7 @@ export default function MobilePage() {
                     <div className="card card--flat">
                       <b>{cm.title}</b>
                       <p className="card-sub" style={{ marginTop: 4 }}>
-                        {cm.date} {cm.time} · 已记录
+                        {cm.date} · 已记录
                       </p>
                     </div>
                     <p className="card-sub">固定项目卡片会保留并恢复为“未记录”；已填写的照片、日期 / 时间与备注会被清空，时间线里的对应记录和照片文件一起删除，之后可以重新记录。</p>
@@ -1884,7 +1880,7 @@ export default function MobilePage() {
                     <span className="od-spacer" style={{ width: 40, height: 40 }} aria-hidden="true" />
                   ) : (
                     <>
-                      <button type="button" className="icon-btn" id="msEditBtn" style={{ width: 40, height: 40, minWidth: 40, minHeight: 40 }} aria-label="编辑里程碑" title="编辑照片、时间和备注" onClick={startMsEdit}>
+                      <button type="button" className="icon-btn" id="msEditBtn" style={{ width: 40, height: 40, minWidth: 40, minHeight: 40 }} aria-label="编辑里程碑" title="编辑照片、日期和备注" onClick={startMsEdit}>
                         <Icon name="pencil" size="18px" />
                       </button>
                       <button type="button" className="detail-share-btn" id="detailShareBtn2" onClick={() => openShareForMs(currentMs)}>
@@ -1897,9 +1893,18 @@ export default function MobilePage() {
                 <div className="form-scroll">
                   <div className="form-body" id="detailBody">
                     {msHasMedia ? (
-                      <div className="detail-hero art-thumb">
+                      <div className="ms-detail-hero art-thumb">
                         {msShowPhoto ? (
-                          <img className="photo-thumb" src={msShowPhoto} alt={currentMs.title + ' 的照片'} />
+                          <>
+                            <img
+                              className="photo-thumb"
+                              src={msShowPhoto}
+                              alt={currentMs.title + ' 的照片'}
+                              title="点击查看原尺寸照片"
+                              onClick={() => setMsZoom(true)}
+                            />
+                            <span className="ms-hero-hint">点击查看原图</span>
+                          </>
                         ) : (
                           <Art kind={msShowArt as string} />
                         )}
@@ -1951,7 +1956,7 @@ export default function MobilePage() {
                             }}
                           />
                         </div>
-                        <div className="form-row form-row--2">
+                        <div className="form-row">
                           <div className="field">
                             <label htmlFor="msEditDate">
                               日期 <span aria-hidden="true">*</span>
@@ -1963,18 +1968,6 @@ export default function MobilePage() {
                               max={today}
                               value={msEdit.date}
                               onChange={(e) => setMsEdit((prev) => ({ ...prev, date: e.target.value }))}
-                            />
-                          </div>
-                          <div className="field">
-                            <label htmlFor="msEditTime">
-                              时间 <span aria-hidden="true">*</span>
-                            </label>
-                            <input
-                              className="input"
-                              type="time"
-                              id="msEditTime"
-                              value={msEdit.time}
-                              onChange={(e) => setMsEdit((prev) => ({ ...prev, time: e.target.value }))}
                             />
                           </div>
                         </div>
@@ -2007,7 +2000,7 @@ export default function MobilePage() {
                             <Icon name="trash" size="15px" />
                             清除记录
                           </button>
-                          <span className="card-sub">保留卡片，清空照片、日期时间与备注，时间线对应记录一并删除。</span>
+                          <span className="card-sub">保留卡片，清空照片、日期与备注，时间线对应记录一并删除。</span>
                         </div>
                       </>
                     ) : (
@@ -2024,8 +2017,7 @@ export default function MobilePage() {
                           <div className="detail-title">{currentMs.title}</div>
                           <span className="detail-date">
                             <Icon name="clock" size="15px" />
-                            {currentMs.date}
-                            {currentMs.time ? ' ' + currentMs.time : ''} · {baby.name}
+                            {currentMs.date} · {baby.name}
                           </span>
                         </div>
                         <div className="card card--flat">
@@ -2035,7 +2027,7 @@ export default function MobilePage() {
                           <span>
                             <Icon name="info" size="16px" />
                           </span>
-                          <span>同一个里程碑每个宝宝只记录一次；点右上角铅笔可编辑照片、日期、时间和备注，点“分享”会用当前照片生成图片卡片。</span>
+                          <span>同一个里程碑每个宝宝只记录一次；点照片可查看原尺寸大图，点右上角铅笔可编辑照片、日期和备注，点“分享”会用当前照片生成图片卡片。</span>
                         </div>
                       </>
                     )}
@@ -2070,6 +2062,7 @@ export default function MobilePage() {
                 )}
               </div>
               {msPhotoCropHook.dialog}
+              <Lightbox src={msZoom && msShowPhoto ? msShowPhoto : null} alt={currentMs.title + ' 的照片'} onClose={() => setMsZoom(false)} />
             </div>
           ) : null}
 

@@ -882,7 +882,7 @@ export default function DesktopPage() {
                       <span className="backup-item__text">
                         <span className="backup-item__name">{r.title}</span>
                         <span className="backup-item__meta">
-                          {r.time} · {m.label} · {r.source}
+                          {[r.type === 'milestone' ? '' : r.time, m.label, r.source].filter(Boolean).join(' · ')}
                         </span>
                       </span>
                       <Icon name="chevron-right" size="16px" />
@@ -1001,7 +1001,7 @@ export default function DesktopPage() {
             }
           }}
         >
-          <span className="tl-row__time">{r.time}</span>
+          <span className="tl-row__time">{r.type === 'milestone' ? '' : r.time}</span>
           <span className={'type-tag tone-' + m.tone}>
             <Icon name={m.icon} size="15px" />
             {m.label}
@@ -1086,7 +1086,7 @@ export default function DesktopPage() {
                 <Icon name={m.icon} size="14px" />
                 {m.label}
               </span>
-              <span className="tl-row__time">{r.time}</span>
+              <span className="tl-row__time">{r.type === 'milestone' ? '' : r.time}</span>
             </div>
             <span className="tl-row__title">{r.title}</span>
             <span className="tl-row__detail">{r.detail || '—'}</span>
@@ -2282,7 +2282,7 @@ export default function DesktopPage() {
         <div className="card card--flat">
           <b>{confirmRec.title}</b>
           <p className="card-sub" style={{ marginTop: 4 }}>
-            {confirmRec.date || today} {confirmRec.time} · {typeLabel(confirmRec.type)}
+            {confirmRec.date || today}{confirmRec.type === 'milestone' || !confirmRec.time ? '' : ' ' + confirmRec.time} · {typeLabel(confirmRec.type)}
           </p>
         </div>
         <div className="inline-note">
@@ -2349,7 +2349,7 @@ export default function DesktopPage() {
         <div className="card card--flat">
           <b>{cm?.title || '里程碑'}</b>
           <p className="card-sub" style={{ marginTop: 4 }}>
-            {cm?.date || ''} {cm?.time || ''} · 已记录
+            {cm?.date || ''} · 已记录
           </p>
         </div>
         <div className="inline-note">
@@ -2510,10 +2510,10 @@ export default function DesktopPage() {
   let shareInfo: ShareCardInfo | null = null;
   if (shareDlg?.kind === 'milestone') {
     const m = catalog.find((x) => x.id === shareDlg.id);
-    if (m) shareInfo = { title: m.title, note: m.note, date: m.date, time: m.time, photo: m.photo || null, media: m.media || null, type: 'milestone' };
+    if (m) shareInfo = { title: m.title, note: m.note, date: m.date, photo: m.photo || null, media: m.media || null, type: 'milestone' };
   } else if (shareDlg?.kind === 'record') {
     const r = records.find((x) => x.id === shareDlg.id);
-    if (r) shareInfo = { title: r.title, note: r.detail, date: r.date || today, time: r.time, photo: r.photo || null, media: r.media || null, type: r.type };
+    if (r) shareInfo = { title: r.title, note: r.detail, date: r.date || today, time: r.type === 'milestone' ? '' : r.time, photo: r.photo || null, media: r.media || null, type: r.type };
   }
 
   /* ---------- 首次加载 ---------- */

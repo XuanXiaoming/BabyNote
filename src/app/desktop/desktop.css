@@ -362,3 +362,8 @@ a.btn { text-decoration: none; }
 .ms-tile--clickable { cursor: pointer; }
 .ms-tile--clickable:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .ms-tile__note { min-height: calc(13px * 1.55 * 2); }
+
+/* 里程碑详情原图：覆盖之前的 1:1 方框，按原比例完整显示 */
+.ms-detail-media { position: relative; display: block; width: 100%; margin-inline: 0; aspect-ratio: auto; overflow: hidden; }
+.ms-detail-media .photo-thumb { display: block; width: 100%; height: auto; max-height: none; object-fit: contain; cursor: zoom-in; }
+.ms-detail-media > svg { display: block; width: 100%; height: auto; }

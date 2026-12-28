@@ -6,7 +6,7 @@ import { ToothPanel } from '../ToothPanel';
 import { processAndUploadPhoto, uploadMedia, compressImage } from '@/lib/upload-client';
 import { errMsg } from '@/lib/client-api';
 import { usePhotoCrop } from '@/lib/usePhotoCrop';
-import { TODAY, formatSleepDetail, normalizeSleepRange, nowTime, toothErupted, type MilestoneItem, type RecType, type ToastKind } from '@/lib/data';
+import { TODAY, formatSleepDetail, normalizeSleepRange, nowDateTimeLocal, nowTime, toothErupted, type MilestoneItem, type RecType, type ToastKind } from '@/lib/data';
 import type { MobileBaby } from './types';
 
 export interface MobileSaveRec {
@@ -109,13 +109,13 @@ export function FormLayer({ request, baby, onClose, onSaved, onToothDone, onToot
   const itemId = request.itemId;
   const item: MilestoneItem | undefined = itemId ? baby.catalog.find((x) => x.id === itemId) : undefined;
 
-  const [time, setTime] = useState('15:30');
+  const [time, setTime] = useState(() => nowTime());
   const [feedType, setFeedType] = useState('配方奶');
   const [ml, setMl] = useState('');
   const [content, setContent] = useState(request.prefill && type === 'note' ? request.prefill : '');
   const [note, setNote] = useState(request.prefill && type !== 'note' ? request.prefill : '');
-  const [start, setStart] = useState(TODAY + 'T13:00');
-  const [end, setEnd] = useState(TODAY + 'T15:00');
+  const [start, setStart] = useState(() => nowDateTimeLocal(0));
+  const [end, setEnd] = useState(() => nowDateTimeLocal(60));
   const [sleepKind, setSleepKind] = useState('小睡');
   const [wake, setWake] = useState(0);
   const [date, setDate] = useState(TODAY);

@@ -91,7 +91,7 @@ function RecordDetailBody({ rec, babyName }: { rec: Rec; babyName: string }) {
         </span>
         <span className="badge badge--muted num">
           <Icon name="clock" size="12px" />
-          {date} {rec.time}
+          {date}{rec.type === 'milestone' || !rec.time ? '' : ' ' + rec.time}
         </span>
         <span className="badge badge--muted">{rec.source === 'AI' ? 'AI 帮记' : rec.source}</span>
       </div>
@@ -106,7 +106,7 @@ function RecordDetailBody({ rec, babyName }: { rec: Rec; babyName: string }) {
         <p className="card-sub">这条记录没有填写备注。</p>
       )}
       <p className="card-sub">
-        宝宝：{babyName} · 记录时间：{date} {rec.time}
+        宝宝：{babyName} · 记录日期：{date}{rec.type === 'milestone' || !rec.time ? '' : ' ' + rec.time}
       </p>
     </>
   );
